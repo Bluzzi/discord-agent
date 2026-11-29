@@ -22,7 +22,7 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
 
   return {
     sandbox_create: effectTool({
-      description: "Create an isolated Linux VM for this reply. Create it once and pass the returned sandboxId to later tools. It is destroyed after the reply.",
+      description: "Create an isolated, general-purpose Linux VM for this reply. Be creative: run shell commands or write scripts, and install open-source utilities, libraries, or lightweight models that fit the VM's resources. Use them to synthesize music, render images, process audio or video, convert documents, or analyze data. If one approach fails, try another. Create the VM once and reuse its sandboxId with later tools. To attach a file to your Discord reply, get its fileId with sandbox_readFile and pass it to discord_sendReply. It is destroyed after the reply.",
       inputSchema: Schema.Struct({}),
       execute: () => Effect.gen(function* () {
         // Create the VM and return its ID for subsequent calls:
