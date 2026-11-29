@@ -1,7 +1,11 @@
 import type { Guild, GuildBasedChannel, GuildMember } from "discord.js";
+import { tryDiscord } from "#/integrations/discord.client";
 import { ChannelType, DiscordAPIError, PermissionFlagsBits, PermissionsBitField, RESTJSONErrorCodes } from "discord.js";
+import { Effect, Schema } from "effect";
 
 export const DISCORD_MAX_MESSAGE_LENGTH = 2000;
+
+export class DiscordPermissionDenied extends Schema.TaggedError<DiscordPermissionDenied>()("DiscordPermissionDenied", { message: Schema.String }) {}
 
 const splitDiscordText = (text: string, maxLength: number, boundaries: RegExp, continuationPrefix = ""): string[] => {
   const chunks: string[] = [];
@@ -140,25 +144,20 @@ export const getDiscordChannelPermissions = (member: GuildMember, channel: Guild
   return effective;
 };
 
-export const requireDiscordChannelPermissions = async (member: GuildMember, channel: GuildBasedChannel, permission: bigint) => {
-  if (channel.guildId !== member.guild.id) throw new Error("This Discord channel is outside the requesting member's guild");
+export const requireDiscordChannelPermissions = Effect.fn("requireDiscordChannelPermissions")(function* (member: GuildMember, channel: GuildBasedChannel, permission: bigint) {
+  if (channel.guildId !== member.guild.id) return yield* new DiscordPermissionDenied({ message: "This Discord channel is outside the requesting member's guild" });
   const permissions = getDiscordChannelPermissions(member, channel);
   if (!permissions.has(PermissionFlagsBits.ViewChannel | permission)) {
-    throw new Error("The requesting member does not have permission in this Discord channel");
+    return yield* new DiscordPermissionDenied({ message: "The requesting member does not have permission in this Discord channel" });
   }
 
   // Confirm membership for private threads when required:
   if (channel.type === ChannelType.PrivateThread && !permissions.has(PermissionFlagsBits.ManageThreads)) {
-    await channel.members.fetch({ member: member.id, force: true, cache: false });
+    yield* tryDiscord(() => channel.members.fetch({ member: member.id, force: true, cache: false }));
   }
-};
+});
 
-export const findDiscordGuildMember = async (guild: Guild, userId: string) => {
-  try {
-    return await guild.members.fetch(userId);
-  }
-  catch (error) {
-    if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMember) return null;
-    throw error;
-  }
-};
+export const findDiscordGuildMember = (guild: Guild, userId: string) => tryDiscord(() => guild.members.fetch(userId)).pipe(
+  // Treat an unknown member as absent:
+  Effect.catchIf((error) => error.cause instanceof DiscordAPIError && error.cause.code === RESTJSONErrorCodes.UnknownMember, () => Effect.succeed(null)),
+);

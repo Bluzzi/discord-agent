@@ -1,57 +1,65 @@
-import type { DiscordToolName as ToolName } from "#/tools/discord";
+import type { DiscordError } from "#/integrations/discord.client";
+import type { RailwaySession } from "#/integrations/railway.helper";
+import type { DiscordToolName as ToolName, DiscordTools } from "#/tools/discord";
 import type { RequestApproval } from "#/tools/discord-approval";
-import type { ToolExecuteFunction, ToolSet } from "ai";
+import type { AnyEffectTool } from "#/utils/ai-tool";
 import type { GuildBasedChannel, GuildMember, Message } from "discord.js";
-import { discordClient } from "#/integrations/discord.client";
-import { findDiscordGuildMember, getDiscordChannelPermissions, requireDiscordChannelPermissions } from "#/integrations/discord.helper";
-import { discordReadTools, discordTools, getDiscordReplyToolInputSchema, getDiscordToolInputSchema, resolveDiscordReplyToolInput } from "#/tools/discord";
-import { discordApprovalTools } from "#/tools/discord-approval";
+import { DiscordClient, tryDiscord } from "#/integrations/discord.client";
+import { DiscordPermissionDenied, findDiscordGuildMember, getDiscordChannelPermissions, requireDiscordChannelPermissions } from "#/integrations/discord.helper";
+import { discordReadTools, getDiscordReplyToolInputSchema, getDiscordToolInputSchema, makeDiscordTools, resolveDiscordReplyToolInput } from "#/tools/discord";
+import { makeDiscordApprovalTools } from "#/tools/discord-approval";
 import { ChannelType, GuildScheduledEventEntityType, PermissionFlagsBits as permissionFlags } from "discord.js";
-import { z } from "zod";
+import { Effect, Schema } from "effect";
 
 type Input = Record<string, unknown>;
 type ChannelSelector = (input: Input, member: GuildMember) => unknown;
 type Scope = { permission: bigint; resolve?: ChannelSelector; threadPermission?: bigint };
-type Check = (input: Input, member: GuildMember) => void | Promise<void>;
+type Check = (input: Input, member: GuildMember) => Effect.Effect<void, DiscordPermissionDenied | DiscordError | Schema.SchemaError, DiscordClient>;
 type Rule = { guild?: bigint; channel?: Scope; check?: Check };
 
-const id = z.string().regex(/^\d{1,20}$/u);
-const object = z.record(z.string(), z.unknown());
+const id = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u));
+const inviteCode = Schema.String.check(Schema.isPattern(/^[\w-]+$/u));
+const object = Schema.Record(Schema.String, Schema.Unknown);
+const parseId = Schema.decodeUnknownEffect(id);
+const parseObject = Schema.decodeUnknownEffect(object);
+const parseIds = Schema.decodeUnknownEffect(Schema.Array(id));
+const parseObjects = Schema.decodeUnknownEffect(Schema.Array(object));
 const isPresent = (value: unknown) => value !== undefined && value !== null;
-const denied = () => new Error("The requesting member does not have permission for this Discord action");
+const denied = () => new DiscordPermissionDenied({ message: "The requesting member does not have permission for this Discord action" });
 
 const hasGuildPermission = (member: GuildMember, permission: bigint) => permission === 0n
   || (!member.isCommunicationDisabled() && member.permissions.has(permission));
 
-const checkChannel = async (member: GuildMember, channelId: unknown, permission: bigint) => {
-  const channel = await member.guild.channels.fetch(id.parse(channelId));
-  if (channel === null) throw denied();
-  await requireDiscordChannelPermissions(member, channel, permission);
+const checkChannel = Effect.fnUntraced(function* (member: GuildMember, channelId: unknown, permission: bigint) {
+  const targetId = yield* parseId(channelId);
+  const channel = yield* tryDiscord(() => member.guild.channels.fetch(targetId));
+  if (channel === null) return yield* denied();
+  yield* requireDiscordChannelPermissions(member, channel, permission);
   return channel;
-};
+});
 
 const permissionIn = (target: GuildBasedChannel, scope: Scope) => target.isThread() ? scope.threadPermission ?? scope.permission : scope.permission;
 
-const checkMemberHierarchy = async (member: GuildMember, userId: unknown, allowAbsent = false) => {
-  const targetId = id.parse(userId);
-  if (targetId === member.guild.ownerId || targetId === member.id) throw denied();
+const checkMemberHierarchy = Effect.fnUntraced(function* (member: GuildMember, userId: unknown, allowAbsent: boolean = false) {
+  const targetId = yield* parseId(userId);
+  if (targetId === member.guild.ownerId || targetId === member.id) return yield* denied();
   if (member.id === member.guild.ownerId) return;
 
-  const target = allowAbsent ? await findDiscordGuildMember(member.guild, targetId) : await member.guild.members.fetch(targetId);
-  if (target !== null && member.roles.highest.comparePositionTo(target.roles.highest) <= 0) throw denied();
-};
+  const target = allowAbsent ? yield* findDiscordGuildMember(member.guild, targetId) : yield* tryDiscord(() => member.guild.members.fetch(targetId));
+  if (target !== null && member.roles.highest.comparePositionTo(target.roles.highest) <= 0) return yield* denied();
+});
 
-const checkRoleHierarchy = (member: GuildMember, roleId: unknown, position?: unknown) => {
-  const role = member.guild.roles.cache.get(id.parse(roleId));
-  if (role === undefined || role.managed || role.id === member.guild.id) throw denied();
+const checkRoleHierarchy = Effect.fnUntraced(function* (member: GuildMember, roleId: unknown, position?: unknown) {
+  const role = member.guild.roles.cache.get(yield* parseId(roleId));
+  if (role === undefined || role.managed || role.id === member.guild.id) return yield* denied();
   if (member.id === member.guild.ownerId) return;
-  if (member.roles.highest.comparePositionTo(role) <= 0) throw denied();
-  if (typeof position === "number" && position >= member.roles.highest.position) throw denied();
-};
+  if (member.roles.highest.comparePositionTo(role) <= 0) return yield* denied();
+  if (typeof position === "number" && position >= member.roles.highest.position) return yield* denied();
+});
 
-const checkRolePermissions = (member: GuildMember, permissions: unknown) => {
-  if (typeof permissions === "string" && !member.permissions.has(BigInt(permissions))) throw denied();
-};
+const checkRolePermissions = Effect.fnUntraced(function* (member: GuildMember, permissions: unknown) {
+  if (typeof permissions === "string" && !member.permissions.has(BigInt(permissions))) return yield* denied();
+});
 
 const guild = (permission = 0n, check?: Check): Rule => ({ guild: permission, check });
 const channel = (permission = 0n, resolve: ChannelSelector = (input) => input.channelId, check?: Check): Rule => ({
@@ -62,48 +70,55 @@ const manageChannel = (check?: Check): Rule => ({
   channel: { permission: permissionFlags.ManageChannels, threadPermission: permissionFlags.ManageThreads, resolve: (input) => input.channelId },
   check,
 });
-const bodyChannel = (input: Input) => object.parse(input.body).channel_id;
+const bodyChannel = (input: Input) => parseObject(input.body).pipe(Effect.map((body) => body.channel_id));
 const thread = (permission: bigint) => channel(permission, (input) => input.threadId);
-const memberVoice = (permission: bigint, check?: Check) => channel(permission, (input, member) => member.guild.voiceStates.cache.get(id.parse(input.memberId ?? input.userId))?.channelId, check);
-const checkModerationTarget: Check = async (input, member) => checkMemberHierarchy(member, input.memberId ?? input.userId);
+const memberVoice = (permission: bigint, check?: Check) => channel(permission, (input, member) => {
+  const memberId = input.memberId ?? input.userId;
+  return typeof memberId === "string" ? member.guild.voiceStates.cache.get(memberId)?.channelId : undefined;
+}, check);
+const checkModerationTarget: Check = (input, member) => checkMemberHierarchy(member, input.memberId ?? input.userId);
 const stageModerator = permissionFlags.ManageChannels | permissionFlags.MuteMembers | permissionFlags.MoveMembers;
 
 const webhook = (permission: bigint, check?: Check): Rule => ({
   channel: { permission },
-  check: async (input, member) => {
-    if (input.webhookUrl !== undefined) throw denied();
-    const target = await discordClient.fetchWebhook(id.parse(input.webhookId));
-    if (target.guildId !== member.guild.id) throw denied();
-    const webhookChannel = await checkChannel(member, target.channelId, permission);
+  check: (input, member) => Effect.gen(function* () {
+    if (input.webhookUrl !== undefined) return yield* denied();
+    const client = yield* DiscordClient;
+    const webhookId = yield* parseId(input.webhookId);
+    const target = yield* tryDiscord(() => client.fetchWebhook(webhookId));
+    if (target.guildId !== member.guild.id) return yield* denied();
+    const webhookChannel = yield* checkChannel(member, target.channelId, permission);
     if (input.threadId !== undefined) {
-      const targetThread = await checkChannel(member, input.threadId, permission);
-      if (!targetThread.isThread() || targetThread.parentId !== webhookChannel.id) throw denied();
+      const targetThread = yield* checkChannel(member, input.threadId, permission);
+      if (!targetThread.isThread() || targetThread.parentId !== webhookChannel.id) return yield* denied();
     }
-    await check?.(input, member);
-  },
+    if (check !== undefined) yield* check(input, member);
+  }),
 });
 
-const readScheduledEvent = guild(0n, async (input, member) => {
+const readScheduledEvent = guild(0n, (input, member) => Effect.gen(function* () {
   // Check visibility in the channel hosting the event:
-  const event = await member.guild.scheduledEvents.fetch(id.parse(input.eventId));
+  const eventId = yield* parseId(input.eventId);
+  const event = yield* tryDiscord(() => member.guild.scheduledEvents.fetch(eventId));
   if (event.channelId === null) return;
-  await checkChannel(member, event.channelId, 0n);
-});
+  yield* checkChannel(member, event.channelId, 0n);
+}));
 
-const manageScheduledEvent = guild(permissionFlags.ManageEvents, async (input, member) => {
+const manageScheduledEvent = guild(permissionFlags.ManageEvents, (input, member) => Effect.gen(function* () {
   // Check permissions in the existing event channel:
-  const event = await member.guild.scheduledEvents.fetch(id.parse(input.eventId));
+  const eventId = yield* parseId(input.eventId);
+  const event = yield* tryDiscord(() => member.guild.scheduledEvents.fetch(eventId));
   if (event.channelId !== null) {
     const voicePermission = event.entityType === GuildScheduledEventEntityType.StageInstance ? stageModerator : permissionFlags.Connect;
-    await checkChannel(member, event.channelId, permissionFlags.ManageEvents | voicePermission);
+    yield* checkChannel(member, event.channelId, permissionFlags.ManageEvents | voicePermission);
   }
 
   // Check permissions in the new channel when moving the event:
-  const newChannelId = input.body === undefined ? undefined : bodyChannel(input);
+  const newChannelId = input.body === undefined ? undefined : yield* bodyChannel(input);
   if (!isPresent(newChannelId)) return;
-  const target = await checkChannel(member, newChannelId, permissionFlags.ManageEvents);
-  await requireDiscordChannelPermissions(member, target, target.type === ChannelType.GuildStageVoice ? stageModerator : permissionFlags.Connect);
-});
+  const target = yield* checkChannel(member, newChannelId, permissionFlags.ManageEvents);
+  yield* requireDiscordChannelPermissions(member, target, target.type === ChannelType.GuildStageVoice ? stageModerator : permissionFlags.Connect);
+}));
 
 type ToolsByPermission = Partial<Record<keyof typeof permissionFlags | "Everyone", readonly ToolName[]>>;
 
@@ -201,176 +216,188 @@ const channelToolsByPermission = {
 } satisfies ToolsByPermission;
 
 const additionalChecks: Partial<Record<ToolName, Check>> = {
-  editGuild: async ({ body }, member) => {
-    const settings = object.parse(body);
-    if (settings.features !== undefined && !hasGuildPermission(member, permissionFlags.Administrator)) throw denied();
+  editGuild: ({ body }, member) => Effect.gen(function* () {
+    const settings = yield* parseObject(body);
+    if (settings.features !== undefined && !hasGuildPermission(member, permissionFlags.Administrator)) return yield* denied();
     for (const field of ["afk_channel_id", "system_channel_id", "rules_channel_id", "public_updates_channel_id", "safety_alerts_channel_id"]) {
-      if (isPresent(settings[field])) await checkChannel(member, settings[field], 0n);
+      if (isPresent(settings[field])) yield* checkChannel(member, settings[field], 0n);
     }
-  },
-  getUserInfo: async ({ userId }, member) => { await member.guild.members.fetch(id.parse(userId)); },
-  setMemberRoles: async ({ userId, body }, member) => {
-    await checkMemberHierarchy(member, userId);
-    const target = await member.guild.members.fetch(id.parse(userId));
-    const roles = z.array(id).parse(object.parse(body).roles);
+  }),
+  getUserInfo: ({ userId }, member) => Effect.gen(function* () {
+    const targetId = yield* parseId(userId);
+    yield* tryDiscord(() => member.guild.members.fetch(targetId));
+  }),
+  setMemberRoles: ({ userId, body }, member) => Effect.gen(function* () {
+    yield* checkMemberHierarchy(member, userId);
+    const targetId = yield* parseId(userId);
+    const target = yield* tryDiscord(() => member.guild.members.fetch(targetId));
+    const roles = yield* parseIds((yield* parseObject(body)).roles);
     for (const roleId of new Set([...roles, ...target.roles.cache.keys()])) {
       if (roleId !== member.guild.id && roles.includes(roleId) !== target.roles.cache.has(roleId)) {
-        checkRoleHierarchy(member, roleId);
+        yield* checkRoleHierarchy(member, roleId);
       }
     }
-  },
+  }),
   renameMember: checkModerationTarget,
   timeoutMember: checkModerationTarget,
   removeMemberTimeout: checkModerationTarget,
   kickMember: checkModerationTarget,
-  banMember: async ({ userId }, member) => checkMemberHierarchy(member, userId, true),
-  createChannel: async ({ categoryId }, member) => {
-    if (categoryId !== undefined) await checkChannel(member, categoryId, permissionFlags.ManageChannels);
-  },
-  reorderChannels: async ({ body }, member) => {
-    for (const item of z.array(object).parse(body)) {
-      await checkChannel(member, item.id, permissionFlags.ManageChannels | (item.lock_permissions === true ? permissionFlags.Administrator : 0n));
-      if (isPresent(item.parent_id)) await checkChannel(member, item.parent_id, permissionFlags.ManageChannels);
+  banMember: ({ userId }, member) => checkMemberHierarchy(member, userId, true),
+  createChannel: ({ categoryId }, member) => Effect.gen(function* () {
+    if (categoryId !== undefined) yield* checkChannel(member, categoryId, permissionFlags.ManageChannels);
+  }),
+  reorderChannels: ({ body }, member) => Effect.gen(function* () {
+    for (const item of yield* parseObjects(body)) {
+      yield* checkChannel(member, item.id, permissionFlags.ManageChannels | (item.lock_permissions === true ? permissionFlags.Administrator : 0n));
+      if (isPresent(item.parent_id)) yield* checkChannel(member, item.parent_id, permissionFlags.ManageChannels);
     }
-  },
-  editRole: ({ roleId, body }, member) => {
-    checkRoleHierarchy(member, roleId);
-    checkRolePermissions(member, object.parse(body).permissions);
-  },
+  }),
+  editRole: ({ roleId, body }, member) => Effect.gen(function* () {
+    yield* checkRoleHierarchy(member, roleId);
+    yield* checkRolePermissions(member, (yield* parseObject(body)).permissions);
+  }),
   deleteRole: ({ roleId }, member) => checkRoleHierarchy(member, roleId),
   changeRolePosition: ({ roleId, position }, member) => checkRoleHierarchy(member, roleId, position),
-  reorderRoles: ({ body }, member) => {
-    for (const role of z.array(object).parse(body)) checkRoleHierarchy(member, role.id, role.position);
-  },
-  addRoleToMember: async ({ memberId, roleId }, member) => {
-    await checkMemberHierarchy(member, memberId);
-    checkRoleHierarchy(member, roleId);
-  },
-  removeRoleFromMember: async ({ memberId, roleId }, member) => {
-    await checkMemberHierarchy(member, memberId);
-    checkRoleHierarchy(member, roleId);
-  },
-  getInvite: async ({ code }, member) => {
-    const invite = await discordClient.fetchInvite(z.string().regex(/^[\w-]+$/u).parse(code));
-    if (invite.guild?.id !== member.guild.id) throw denied();
-    await checkChannel(member, invite.channelId, 0n);
-  },
-  getSticker: async ({ stickerId }, member) => {
-    const sticker = await discordClient.fetchSticker(id.parse(stickerId));
-    if (sticker.guildId !== null && sticker.guildId !== member.guild.id) throw denied();
-  },
-  createGuildEvent: async ({ channelId }, member) => {
+  reorderRoles: ({ body }, member) => Effect.gen(function* () {
+    for (const role of yield* parseObjects(body)) yield* checkRoleHierarchy(member, role.id, role.position);
+  }),
+  addRoleToMember: ({ memberId, roleId }, member) => Effect.gen(function* () {
+    yield* checkMemberHierarchy(member, memberId);
+    yield* checkRoleHierarchy(member, roleId);
+  }),
+  removeRoleFromMember: ({ memberId, roleId }, member) => Effect.gen(function* () {
+    yield* checkMemberHierarchy(member, memberId);
+    yield* checkRoleHierarchy(member, roleId);
+  }),
+  getInvite: ({ code }, member) => Effect.gen(function* () {
+    const client = yield* DiscordClient;
+    const inviteCodeValue = yield* Schema.decodeUnknownEffect(inviteCode)(code);
+    const invite = yield* tryDiscord(() => client.fetchInvite(inviteCodeValue));
+    if (invite.guild?.id !== member.guild.id) return yield* denied();
+    yield* checkChannel(member, invite.channelId, 0n);
+  }),
+  getSticker: ({ stickerId }, member) => Effect.gen(function* () {
+    const client = yield* DiscordClient;
+    const targetId = yield* parseId(stickerId);
+    const sticker = yield* tryDiscord(() => client.fetchSticker(targetId));
+    if (sticker.guildId !== null && sticker.guildId !== member.guild.id) return yield* denied();
+  }),
+  createGuildEvent: ({ channelId }, member) => Effect.gen(function* () {
     if (channelId === undefined) return;
-    const target = await checkChannel(member, channelId, permissionFlags.CreateEvents);
-    await checkChannel(member, channelId, target.type === ChannelType.GuildStageVoice ? stageModerator : permissionFlags.Connect);
-  },
+    const target = yield* checkChannel(member, channelId, permissionFlags.CreateEvents);
+    yield* checkChannel(member, channelId, target.type === ChannelType.GuildStageVoice ? stageModerator : permissionFlags.Connect);
+  }),
 };
 
 const specificRules = {
-  bulkBanMembers: guild(permissionFlags.BanMembers | permissionFlags.ManageGuild, async ({ body }, member) => {
-    const users = z.array(id).parse(object.parse(body).user_ids);
-    await Promise.all([...new Set(users)].map(async (userId) => checkMemberHierarchy(member, userId, true)));
-  }),
+  bulkBanMembers: guild(permissionFlags.BanMembers | permissionFlags.ManageGuild, ({ body }, member) => Effect.gen(function* () {
+    const users = yield* parseIds((yield* parseObject(body)).user_ids);
+    yield* Effect.forEach(new Set(users), (userId) => checkMemberHierarchy(member, userId, true), { concurrency: "unbounded", discard: true });
+  })),
   getPruneCount: guild(permissionFlags.ManageGuild | permissionFlags.KickMembers),
 
   renameChannel: manageChannel(),
-  editChannel: manageChannel(async ({ body, channelId }, member) => {
-    const settings = object.parse(body);
-    if (isPresent(settings.parent_id)) await checkChannel(member, settings.parent_id, permissionFlags.ManageChannels);
-    if (settings.permission_overwrites !== undefined) await checkChannel(member, channelId, permissionFlags.Administrator);
-  }),
+  editChannel: manageChannel(({ body, channelId }, member) => Effect.gen(function* () {
+    const settings = yield* parseObject(body);
+    if (isPresent(settings.parent_id)) yield* checkChannel(member, settings.parent_id, permissionFlags.ManageChannels);
+    if (settings.permission_overwrites !== undefined) yield* checkChannel(member, channelId, permissionFlags.Administrator);
+  })),
   deleteChannel: manageChannel(),
-  setChannelPermission: channel(permissionFlags.ManageRoles, (input) => input.channelId, async ({ channelId, overwriteId, body }, member) => {
-    const target = await checkChannel(member, channelId, permissionFlags.ManageRoles);
-    const overwrite = object.parse(body);
-    if (overwrite.type === 0 && overwriteId !== member.guild.id) checkRoleHierarchy(member, overwriteId);
-    if (overwrite.type === 1) await checkMemberHierarchy(member, overwriteId);
-    checkRolePermissions(member, overwrite.allow);
-    checkRolePermissions(member, overwrite.deny);
+  setChannelPermission: channel(permissionFlags.ManageRoles, (input) => input.channelId, ({ channelId, overwriteId, body }, member) => Effect.gen(function* () {
+    const target = yield* checkChannel(member, channelId, permissionFlags.ManageRoles);
+    const overwrite = yield* parseObject(body);
+    if (overwrite.type === 0 && overwriteId !== member.guild.id) yield* checkRoleHierarchy(member, overwriteId);
+    if (overwrite.type === 1) yield* checkMemberHierarchy(member, overwriteId);
+    yield* checkRolePermissions(member, overwrite.allow);
+    yield* checkRolePermissions(member, overwrite.deny);
     if (!target.isThread()) {
-      const old = target.permissionOverwrites.cache.get(id.parse(overwriteId));
-      checkRolePermissions(member, old?.allow.bitfield.toString());
-      checkRolePermissions(member, old?.deny.bitfield.toString());
+      const old = target.permissionOverwrites.cache.get(yield* parseId(overwriteId));
+      yield* checkRolePermissions(member, old?.allow.bitfield.toString());
+      yield* checkRolePermissions(member, old?.deny.bitfield.toString());
     }
-  }),
-  followAnnouncementChannel: channel(0n, (input) => input.channelId, async ({ body }, member) => {
-    await checkChannel(member, object.parse(body).webhook_channel_id, permissionFlags.ManageWebhooks);
-  }),
+  })),
+  followAnnouncementChannel: channel(0n, (input) => input.channelId, ({ body }, member) => Effect.gen(function* () {
+    yield* checkChannel(member, (yield* parseObject(body)).webhook_channel_id, permissionFlags.ManageWebhooks);
+  })),
   createThread: channel(permissionFlags.CreatePublicThreads | permissionFlags.ReadMessageHistory),
-  createForumPost: channel(permissionFlags.SendMessages | permissionFlags.EmbedLinks, (input) => input.channelId, async ({ channelId, body }, member) => {
-    const tags = z.array(id).optional().parse(object.parse(body).applied_tags);
-    if (tags === undefined) return;
-    const target = await checkChannel(member, channelId, permissionFlags.SendMessages);
+  createForumPost: channel(permissionFlags.SendMessages | permissionFlags.EmbedLinks, (input) => input.channelId, ({ channelId, body }, member) => Effect.gen(function* () {
+    const appliedTags = (yield* parseObject(body)).applied_tags;
+    if (appliedTags === undefined) return;
+    const tags = yield* parseIds(appliedTags);
+    const target = yield* checkChannel(member, channelId, permissionFlags.SendMessages);
     if ((target.type === ChannelType.GuildForum || target.type === ChannelType.GuildMedia)
       && target.availableTags.some(({ id: tagId, moderated }) => moderated && tags.includes(tagId))) {
-      await requireDiscordChannelPermissions(member, target, permissionFlags.ManageThreads);
+      yield* requireDiscordChannelPermissions(member, target, permissionFlags.ManageThreads);
     }
-  }),
+  })),
   getPrivateArchivedThreads: channel(permissionFlags.ReadMessageHistory | permissionFlags.ManageThreads),
   getJoinedArchivedThreads: channel(permissionFlags.ReadMessageHistory | permissionFlags.ManageThreads),
   joinThread: thread(permissionFlags.SendMessages),
   leaveThread: thread(permissionFlags.SendMessages),
-  addThreadMember: channel(permissionFlags.SendMessages, (input) => input.threadId, async ({ threadId }, member) => {
-    const target = await checkChannel(member, threadId, permissionFlags.SendMessages);
+  addThreadMember: channel(permissionFlags.SendMessages, (input) => input.threadId, ({ threadId }, member) => Effect.gen(function* () {
+    const target = yield* checkChannel(member, threadId, permissionFlags.SendMessages);
     if (target.type === ChannelType.PrivateThread && target.invitable !== true) {
-      await requireDiscordChannelPermissions(member, target, permissionFlags.ManageThreads);
+      yield* requireDiscordChannelPermissions(member, target, permissionFlags.ManageThreads);
     }
-  }),
+  })),
   removeThreadMember: thread(permissionFlags.ManageThreads),
   getThreadMember: thread(permissionFlags.ReadMessageHistory),
   getThreadMembers: thread(permissionFlags.ReadMessageHistory),
 
   searchGuildMessages: {
     channel: { permission: permissionFlags.ReadMessageHistory },
-    check: async ({ query }, member) => {
-      const channels = z.array(id).nonempty().parse(object.parse(query).channel_id);
-      await Promise.all(channels.map(async (channelId) => checkChannel(member, channelId, permissionFlags.ReadMessageHistory)));
-    },
+    check: ({ query }, member) => Effect.gen(function* () {
+      const channels = yield* Schema.decodeUnknownEffect(Schema.Array(id).check(Schema.isMinLength(1)))((yield* parseObject(query)).channel_id);
+      yield* Effect.forEach(channels, (channelId) => checkChannel(member, channelId, permissionFlags.ReadMessageHistory), { concurrency: "unbounded", discard: true });
+    }),
   },
-  sendEmbed: channel(permissionFlags.SendMessages | permissionFlags.EmbedLinks, (input) => input.channelId, ({ userId }) => {
-    if (userId !== undefined) throw denied();
-  }),
+  sendEmbed: channel(permissionFlags.SendMessages | permissionFlags.EmbedLinks, (input) => input.channelId, ({ userId }) => Effect.gen(function* () {
+    if (userId !== undefined) return yield* denied();
+  })),
   sendFile: channel(permissionFlags.SendMessages | permissionFlags.AttachFiles),
   sendRichMessage: channel(permissionFlags.SendMessages | permissionFlags.EmbedLinks | permissionFlags.AttachFiles | permissionFlags.SendTTSMessages | permissionFlags.UseExternalStickers),
   editRichMessage: channel(permissionFlags.SendMessages | permissionFlags.ManageMessages | permissionFlags.EmbedLinks | permissionFlags.AttachFiles),
-  forwardMessage: channel(permissionFlags.ReadMessageHistory, (input) => input.channelId, async ({ toChannelId }, member) => {
-    await checkChannel(member, toChannelId, permissionFlags.SendMessages);
-  }),
+  forwardMessage: channel(permissionFlags.ReadMessageHistory, (input) => input.channelId, ({ toChannelId }, member) => Effect.gen(function* () {
+    yield* checkChannel(member, toChannelId, permissionFlags.SendMessages);
+  })),
   crosspostMessage: channel(permissionFlags.SendMessages | permissionFlags.ManageMessages),
   editMessage: channel(permissionFlags.SendMessages | permissionFlags.ManageMessages),
   addReaction: channel(permissionFlags.AddReactions | permissionFlags.ReadMessageHistory),
   createPoll: channel(permissionFlags.SendMessages | permissionFlags.SendPolls),
 
   getMemberVoiceState: memberVoice(0n),
-  moveAllMembers: channel(permissionFlags.MoveMembers, (input) => input.fromChannelId, async ({ fromChannelId, toChannelId }, member) => {
+  moveAllMembers: channel(permissionFlags.MoveMembers, (input) => input.fromChannelId, ({ fromChannelId, toChannelId }, member) => Effect.gen(function* () {
     // Validate both voice channels and the members who will be moved:
-    const source = await checkChannel(member, fromChannelId, permissionFlags.MoveMembers);
-    const destination = await checkChannel(member, toChannelId, permissionFlags.MoveMembers | permissionFlags.Connect);
-    if (!source.isVoiceBased() || !destination.isVoiceBased()) throw denied();
-    await Promise.all([...source.members.keys()].filter((memberId) => memberId !== member.id).map(async (memberId) => checkMemberHierarchy(member, memberId)));
-  }),
+    const source = yield* checkChannel(member, fromChannelId, permissionFlags.MoveMembers);
+    const destination = yield* checkChannel(member, toChannelId, permissionFlags.MoveMembers | permissionFlags.Connect);
+    if (!source.isVoiceBased() || !destination.isVoiceBased()) return yield* denied();
+    const movedMemberIds = [...source.members.keys()].filter((memberId) => memberId !== member.id);
+    yield* Effect.forEach(movedMemberIds, (memberId) => checkMemberHierarchy(member, memberId), { concurrency: "unbounded", discard: true });
+  })),
   disconnectMember: memberVoice(permissionFlags.MoveMembers, checkModerationTarget),
   muteMember: memberVoice(permissionFlags.MuteMembers, checkModerationTarget),
   unmuteMember: memberVoice(permissionFlags.MuteMembers, checkModerationTarget),
   undeafenMember: memberVoice(permissionFlags.DeafenMembers, checkModerationTarget),
   startVoiceActivity: channel(permissionFlags.Connect | permissionFlags.CreateInstantInvite | permissionFlags.UseEmbeddedActivities),
-  setVoiceChannelStatus: channel(permissionFlags.SetVoiceChannelStatus, (input) => input.channelId, async ({ channelId }, member) => {
-    if (member.voice.channelId !== channelId) await checkChannel(member, channelId, permissionFlags.ManageChannels);
-  }),
+  setVoiceChannelStatus: channel(permissionFlags.SetVoiceChannelStatus, (input) => input.channelId, ({ channelId }, member) => Effect.gen(function* () {
+    if (member.voice.channelId !== channelId) yield* checkChannel(member, channelId, permissionFlags.ManageChannels);
+  })),
 
   deleteInvite: {
     channel: { permission: permissionFlags.ManageChannels },
-    check: async ({ code }, member) => {
-      const invite = await discordClient.fetchInvite(z.string().regex(/^[\w-]+$/u).parse(code));
-      if (invite.guild?.id !== member.guild.id) throw denied();
-      await checkChannel(member, invite.channelId, permissionFlags.ManageChannels);
-    },
+    check: ({ code }, member) => Effect.gen(function* () {
+      const client = yield* DiscordClient;
+      const inviteCodeValue = yield* Schema.decodeUnknownEffect(inviteCode)(code);
+      const invite = yield* tryDiscord(() => client.fetchInvite(inviteCodeValue));
+      if (invite.guild?.id !== member.guild.id) return yield* denied();
+      yield* checkChannel(member, invite.channelId, permissionFlags.ManageChannels);
+    }),
   },
   getWebhook: webhook(permissionFlags.ManageWebhooks),
-  editWebhook: webhook(permissionFlags.ManageWebhooks, async ({ body }, member) => {
-    const channelId = bodyChannel({ body });
-    if (channelId !== undefined) await checkChannel(member, channelId, permissionFlags.ManageWebhooks);
-  }),
+  editWebhook: webhook(permissionFlags.ManageWebhooks, ({ body }, member) => Effect.gen(function* () {
+    const channelId = yield* bodyChannel({ body });
+    if (channelId !== undefined) yield* checkChannel(member, channelId, permissionFlags.ManageWebhooks);
+  })),
   deleteWebhook: webhook(permissionFlags.ManageWebhooks),
   sendWebhookMessage: webhook(permissionFlags.ManageWebhooks | permissionFlags.SendMessages),
   getWebhookMessage: webhook(permissionFlags.ManageWebhooks | permissionFlags.ReadMessageHistory),
@@ -393,147 +420,137 @@ const registerTools = (groups: ToolsByPermission, makeRule: (permission: bigint)
 registerTools(guildToolsByPermission, guild);
 registerTools(channelToolsByPermission, channel);
 
-const dmTools = new Set<ToolName>([
-  "getChannelInfo",
-  "getMessage",
-  "getChannelMessages",
-  "getPinnedMessages",
-  "getReactions",
-  "getReactionUsers",
-  "getPollVoters",
-]);
-
-const filterChannelResults = (name: ToolName, result: unknown, member: GuildMember, args: Input): unknown => {
+const filterChannelResults = Effect.fnUntraced(function* (name: ToolName, result: unknown, member: GuildMember, args: Input) {
   const visible = (channelId: unknown, permission = 0n) => {
     if (typeof channelId !== "string") return false;
     const target = member.guild.channels.cache.get(channelId);
     return target !== undefined && getDiscordChannelPermissions(member, target).has(permissionFlags.ViewChannel | permission);
   };
-  if (name === "getChannels") return z.array(object).parse(result).filter((item) => visible(item.id));
-  if (name === "getGuildWebhooks") return z.array(object).parse(result).filter((item) => visible(item.channelId, permissionFlags.ManageWebhooks));
-  if (name === "getGuildInvites") return z.array(object).parse(result).filter((item) => visible(object.safeParse(item.channel).data?.id, permissionFlags.ManageChannels));
-  if (name === "getGuildEvents") return z.array(object).parse(result).filter((item) => item.channel_id === null || visible(item.channel_id));
+  if (name === "getChannels") return (yield* parseObjects(result)).filter((item) => visible(item.id));
+  if (name === "getGuildWebhooks") return (yield* parseObjects(result)).filter((item) => visible(item.channelId, permissionFlags.ManageWebhooks));
+  if (name === "getGuildInvites") {
+    return (yield* parseObjects(result)).filter((item) => {
+      const inviteChannel = item.channel;
+      return typeof inviteChannel === "object" && inviteChannel !== null && "id" in inviteChannel && visible(inviteChannel.id, permissionFlags.ManageChannels);
+    });
+  }
+  if (name === "getGuildEvents") return (yield* parseObjects(result)).filter((item) => item.channel_id === null || visible(item.channel_id));
   if (name === "getMembers" || name === "getMemberInfo") {
     // Hide voice channel details the requester cannot see:
     const hideVoiceChannel = (item: Input) => visible(item.voiceChannelId) ? item : { ...item, voiceChannelId: null, voiceChannelName: null };
-    if (name === "getMemberInfo") return hideVoiceChannel(object.parse(result));
-    const members = z.array(object).parse(result);
+    if (name === "getMemberInfo") return hideVoiceChannel(yield* parseObject(result));
+    const members = yield* parseObjects(result);
     if (args.inVoice === true && (args.nameFilter === undefined || args.nameFilter === "")) {
       return members.filter((item) => visible(item.voiceChannelId));
     }
     return members.map(hideVoiceChannel);
   }
   if (name === "getActiveThreads") {
-    const data = z.object({ threads: z.array(object), members: z.array(object) }).parse(result);
+    const data = yield* Schema.decodeUnknownEffect(Schema.Struct({ threads: Schema.Array(object), members: Schema.Array(object) }))(result);
     const threads = data.threads.filter((item) => visible(item.parent_id, item.type === ChannelType.PrivateThread ? permissionFlags.ManageThreads : 0n));
     const visibleThreadIds = new Set(threads.map((item) => item.id));
     return { threads, members: data.members.filter((item) => visibleThreadIds.has(item.id)) };
   }
   return result;
-};
+});
 
-const tools: ToolSet = discordTools;
-
-const parseToolArguments = (input: unknown) => {
+const parseToolArguments = Effect.fnUntraced(function* (input: unknown) {
   // Validate top-level Discord identifiers before selecting targets:
-  const args = object.parse(input);
+  const args = yield* parseObject(input);
   for (const [key, value] of Object.entries(args)) {
-    if (key.endsWith("Id") && value !== undefined) id.parse(value);
+    if (key.endsWith("Id") && value !== undefined) yield* parseId(value);
   }
   return args;
-};
+});
 
-const requireGuildToolPermission = async (args: Input, requester: GuildMember | null, rule: Rule) => {
+const requireGuildToolPermission = Effect.fnUntraced(function* (args: Input, requester: GuildMember | null, rule: Rule) {
   // Reject requests outside the member's guild or authority:
-  if (requester === null || !hasGuildPermission(requester, rule.guild ?? 0n)) throw denied();
-  if (args.guildId !== undefined && args.guildId !== requester.guild.id) throw denied();
+  if (requester === null || !hasGuildPermission(requester, rule.guild ?? 0n)) return yield* denied();
+  if (args.guildId !== undefined && args.guildId !== requester.guild.id) return yield* denied();
 
   // Enforce target channel permissions and action-specific checks:
   const scope = rule.channel;
   if (scope?.resolve !== undefined) {
-    const target = await requester.guild.channels.fetch(id.parse(scope.resolve(args, requester)));
-    if (target === null) throw denied();
-    await requireDiscordChannelPermissions(requester, target, permissionIn(target, scope));
+    const targetId = yield* parseId(scope.resolve(args, requester));
+    const target = yield* tryDiscord(() => requester.guild.channels.fetch(targetId));
+    if (target === null) return yield* denied();
+    yield* requireDiscordChannelPermissions(requester, target, permissionIn(target, scope));
   }
-  await rule.check?.(args, requester);
+  if (rule.check !== undefined) yield* rule.check(args, requester);
   return requester;
-};
+});
 
-export const validateDiscordApprovalAction = async (name: string, input: unknown, requester: GuildMember) => {
+export const validateDiscordApprovalAction = Effect.fn("validateDiscordApprovalAction")(function* (tools: DiscordTools, name: string, input: unknown, requester: GuildMember) {
   // Resolve an allowed mutation and validate its exact input:
-  if (!Object.hasOwn(discordTools, name) || !Object.hasOwn(rules, name)) throw denied();
+  if (!Object.hasOwn(tools, name) || !Object.hasOwn(rules, name)) return yield* denied();
   const toolName = name as ToolName;
   const rule = rules[toolName];
-  if (discordReadTools.has(toolName) || rule === undefined) throw denied();
+  if (discordReadTools.has(toolName) || rule === undefined) return yield* denied();
 
-  const args = parseToolArguments(getDiscordToolInputSchema(toolName).parse(input));
-  await requireGuildToolPermission(args, requester, rule);
+  // Discord tool schemas need no decoding services:
+  const inputSchema = getDiscordToolInputSchema(tools, toolName) as unknown as Schema.Decoder<Record<string, unknown>>;
+  const decoded = yield* Schema.decodeUnknownEffect(inputSchema)(input);
+  const args = yield* parseToolArguments(decoded);
+  yield* requireGuildToolPermission(args, requester, rule);
   return args;
-};
+});
 
-export const executeApprovedDiscordAction = async (
+export const executeApprovedDiscordAction = Effect.fn("executeApprovedDiscordAction")(function* (
+  tools: DiscordTools,
   name: string,
   input: unknown,
   requester: GuildMember,
   toolCallId: string,
-) => {
+) {
   // Revalidate the approved input and execute the registered tool:
-  const args = await validateDiscordApprovalAction(name, input, requester);
-  const execute = tools[name]?.execute as ToolExecuteFunction<Input, unknown, undefined> | undefined;
-  if (execute === undefined) throw new Error(`Discord tool ${name} cannot be executed`);
-  await execute(args, { toolCallId, messages: [], context: undefined });
-};
+  const args = yield* validateDiscordApprovalAction(tools, name, input, requester);
+  const definition: AnyEffectTool = tools[name as ToolName];
+  yield* definition.execute(args, { toolCallId, messages: [], context: undefined });
+});
 
-export const getDiscordToolsForMessage = (
-  message: Message,
-  requestApproval: RequestApproval | undefined,
-) => {
+export const makeDiscordToolsForMessage = Effect.fn("makeDiscordToolsForMessage")(function* <E, R>({ message, railway, requestApproval }: {
+  message: Message<true>;
+  railway: RailwaySession;
+  requestApproval: RequestApproval<E, R>;
+}) {
   // Resolve visible channels for the initial tool selection:
-  const isDm = message.guildId === null;
+  const tools = yield* makeDiscordTools({ railway });
   const member = message.member;
   const visibleChannels = member?.guild.channels.cache.map((target) => ({
     target,
     permissions: getDiscordChannelPermissions(member, target),
   })).filter(({ permissions }) => permissions.has(permissionFlags.ViewChannel)) ?? [];
 
-  const wrap = (name: ToolName, rule: Rule): ToolSet[string] => {
-    const definition = tools[name]!;
-    const execute = definition.execute!;
+  const wrap = (name: ToolName, rule: Rule): AnyEffectTool<DiscordClient> => {
+    const definition: AnyEffectTool = tools[name];
     const isReply = name === "sendMessage" || name === "sendReply";
     return {
       ...definition,
-      inputSchema: isDm ? definition.inputSchema : getDiscordReplyToolInputSchema(name),
-      execute: async (input, options) => {
+      inputSchema: getDiscordReplyToolInputSchema(tools, name),
+      execute: (input, options) => Effect.gen(function* () {
         // Restrict replies and Railway attachments to the originating conversation:
-        const args = parseToolArguments(input);
-        if (name === "sendReply" && (args.channelId !== message.channelId || args.messageId !== message.id)) throw denied();
-        if (name === "sendMessage" && args.attachments !== undefined && args.channelId !== message.channelId) throw denied();
+        const args = yield* parseToolArguments(input);
+        if (name === "sendReply" && (args.channelId !== message.channelId || args.messageId !== message.id)) return yield* denied();
+        if (name === "sendMessage" && args.attachments !== undefined && args.channelId !== message.channelId) return yield* denied();
         // Allow responses in the originating channel under the conversation rules:
-        const isConversationReply = isReply && args.channelId === message.channelId;
-        if (isDm || isConversationReply) {
-          if (args.channelId !== message.channelId || args.userId !== undefined) throw denied();
-          const result: unknown = await execute(input, options);
+        if (isReply && args.channelId === message.channelId) {
+          if (args.userId !== undefined) return yield* denied();
+          const result: unknown = yield* definition.execute(input, options);
           return result;
         }
 
         // Check the requester's permissions on every other server target:
-        const resolvedInput = resolveDiscordReplyToolInput(name, args);
-        const requester = await requireGuildToolPermission(resolvedInput, message.member, rule);
-        const result: unknown = await execute(resolvedInput, options);
-        return filterChannelResults(name, result, requester, resolvedInput);
-      },
+        const resolvedInput = resolveDiscordReplyToolInput(tools, name, args, message.guildId);
+        const requester = yield* requireGuildToolPermission(resolvedInput, message.member, rule);
+        const result: unknown = yield* definition.execute(resolvedInput, options);
+        return yield* filterChannelResults(name, result, requester, resolvedInput);
+      }),
     };
   };
 
-  const available: ToolSet = {};
+  const available: Record<string, AnyEffectTool<DiscordClient>> = {};
   const approvalToolNames: ToolName[] = [];
   for (const [name, rule] of Object.entries(rules) as [ToolName, Rule][]) {
-    // Expose only the conversation's read tools in DMs:
-    if (isDm) {
-      if (dmTools.has(name) && discordReadTools.has(name)) available[name] = wrap(name, rule);
-      continue;
-    }
-
     // Screen server tools against the requester's capabilities:
     if (member === null || !hasGuildPermission(member, rule.guild ?? 0n)) continue;
     const scope = rule.channel;
@@ -548,32 +565,18 @@ export const getDiscordToolsForMessage = (
   }
 
   // Offer only the approval actions available to the requesting member:
-  const approvalTool = discordApprovalTools.proposeDiscordActions;
-  const [firstAction, ...otherActions] = approvalToolNames.map((name) => {
-    const action = approvalTool.inputSchema.shape.actions.element.options.find((option) => option.shape.toolName.value === name);
-    if (action === undefined) throw new Error(`No schema for Discord approval action ${name}`);
-    return action.extend({ input: getDiscordReplyToolInputSchema(name).describe(action.shape.input.description ?? name) });
+  const [firstAction, ...otherActions] = approvalToolNames;
+  const approvalTools = firstAction === undefined ? {} : makeDiscordApprovalTools({
+    tools,
+    actionNames: [firstAction, ...otherActions],
+    guildId: message.guildId,
+    requestApproval,
   });
-  if (firstAction !== undefined && requestApproval !== undefined) {
-    available.proposeDiscordActions = {
-      ...approvalTool,
-      inputSchema: approvalTool.inputSchema.extend({
-        actions: z.array(z.discriminatedUnion("toolName", [firstAction, ...otherActions])).min(1).max(10),
-      }),
-      execute: async ({ actions, summary }: Parameters<typeof approvalTool.execute>[0], options) => {
-        // Store the resolved guild ID with each action for approval-time validation:
-        const resolvedActions = actions.map(({ toolName, input }) => ({
-          toolName,
-          input: resolveDiscordReplyToolInput(toolName, input),
-        }));
-        return approvalTool.execute({ actions: resolvedActions, summary }, { ...options, context: { requestApproval } });
-      },
-    };
-  }
 
   return {
     ...available,
+    ...approvalTools,
     sendMessage: wrap("sendMessage", channel(permissionFlags.SendMessages)),
     sendReply: wrap("sendReply", {}),
   };
-};
+});

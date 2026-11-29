@@ -1,41 +1,40 @@
-import { postgres } from "#/integrations/postgres.client";
+import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { utcNow } from "#/integrations/postgres.helper-timestamps";
 import { tableErrorReportingOccurrence } from "#/tables/error-reporting-occurrence.table";
 import { tableErrorReporting } from "#/tables/error-reporting.table";
-import { logger } from "#/utils/logger";
+import { Effect } from "effect";
 import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 
-export const reportError = async (error: unknown, label: string) => {
-  // Use the underlying error message when the reply stream wraps an error:
+export const reportError = Effect.fn("reportError")(function* (error: unknown, label: string) {
+  // Use the underlying error message when the reply stream or an integration wraps an error:
+  const postgres = yield* Postgres;
   const cause = error instanceof Error ? error.cause : undefined;
   const reportedError: unknown = cause instanceof Error || typeof cause === "string" ? cause : error;
   const message = reportedError instanceof Error ? reportedError.message || reportedError.name : (
     typeof reportedError === "string" && reportedError ? reportedError : "Unknown error"
   );
 
-  // Update the error group and save the occurrence atomically:
+  // Update the error group and save the occurrence atomically (the transaction callback is the Drizzle API boundary):
   const id = randomUUID();
-  try {
-    await postgres.transaction(async (transaction) => {
-      const [report] = await transaction.insert(tableErrorReporting).values({ message })
-        .onConflictDoUpdate({
-          target: tableErrorReporting.message,
-          set: { updatedAt: utcNow },
-        }).returning({ id: tableErrorReporting.id });
-      if (!report) throw new Error("Could not resolve error report");
+  const saved = yield* tryPostgres(() => postgres.transaction(async (transaction) => {
+    const [report] = await transaction.insert(tableErrorReporting).values({ message })
+      .onConflictDoUpdate({
+        target: tableErrorReporting.message,
+        set: { updatedAt: utcNow },
+      }).returning({ id: tableErrorReporting.id });
+    if (!report) throw new Error("Could not resolve error report");
 
-      await transaction.insert(tableErrorReportingOccurrence).values({
-        id,
-        errorId: report.id,
-        messageInspect: inspect(error, { depth: null, customInspect: false }),
-      });
+    await transaction.insert(tableErrorReportingOccurrence).values({
+      id,
+      errorId: report.id,
+      messageInspect: inspect(error, { depth: null, customInspect: false }),
     });
-  }
-  catch {
-    logger.error(`${label} (could not save error ${id})`);
+  })).pipe(Effect.as(true), Effect.catch(() => Effect.succeed(false)));
+  if (!saved) {
+    yield* Effect.logError(`${label} (could not save error ${id})`);
     return;
   }
 
-  logger.error(`${label} (error occurrence ID ${id})`);
-};
+  yield* Effect.logError(`${label} (error occurrence ID ${id})`);
+});

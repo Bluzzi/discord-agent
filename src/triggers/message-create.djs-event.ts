@@ -1,38 +1,43 @@
 import type { DiscordApprovalAction } from "#/tools/discord-approval";
 import type { Message } from "discord.js";
 import { requestDiscordApproval } from "./interaction-create.djs-event";
-import { aiModel } from "#/integrations/ai-sdk.client";
+import { AiModel } from "#/integrations/ai-sdk.client";
 import { aiUsage } from "#/integrations/ai-sdk.helper-usage";
+import { tryDiscord } from "#/integrations/discord.client";
 import { getDiscordChannelPermissions } from "#/integrations/discord.helper";
-import { getDiscordToolsForMessage } from "#/integrations/discord.helper-permissions";
-import { channelTypingManager } from "#/integrations/discord.helper-typing";
-import { openRouterApi } from "#/integrations/openrouter.helper-pricing";
-import { openRouterQuota } from "#/integrations/openrouter.helper-quota";
-import { postgres } from "#/integrations/postgres.client";
+import { makeDiscordToolsForMessage } from "#/integrations/discord.helper-permissions";
+import { DiscordTyping } from "#/integrations/discord.helper-typing";
+import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
+import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
+import { Postgres, tryPostgres } from "#/integrations/postgres.client";
+import { Railway } from "#/integrations/railway.client";
+import { makeRailwaySession } from "#/integrations/railway.helper";
 import { reportError } from "#/tables/error-reporting.helper";
 import { tableModelUsage } from "#/tables/model-usage.table";
-import { discordMetricTools } from "#/tools/discord-metric";
-import { fileTools } from "#/tools/file";
-import { githubTools } from "#/tools/github";
-import { railwayTools } from "#/tools/railway";
-import { webTools } from "#/tools/web";
-import { day } from "#/utils/day";
-import { discordReplyContext } from "#/utils/discord-reply-context";
+import { makeDiscordMetricTools } from "#/tools/discord-metric";
+import { makeFileTools } from "#/tools/file";
+import { makeGithubTools } from "#/tools/github";
+import { makeRailwayTools } from "#/tools/railway";
+import { makeWebTools } from "#/tools/web";
+import { toAiTools } from "#/utils/ai-tool";
+import { formatFrenchDateTime } from "#/utils/day";
 import { env } from "#/utils/env";
-import { logger } from "#/utils/logger";
 import { randomCode } from "#/utils/random";
 import { trigger } from "#/utils/trigger";
 import { stepCountIs, streamText, type ToolResultPart } from "ai";
 import dedent from "dedent";
 import { MessageType, PermissionFlagsBits } from "discord.js";
+import { Clock, DateTime, Effect, Schema, Stream } from "effect";
 import { randomUUID } from "node:crypto";
 
 const NO_QUOTA_REPLY = "J'ai trop bossé aujourd'hui, je cherche un financement pour tourner 24/7. Réveillez-moi quand le budget passe.";
 const MAX_STEP = 50;
 
+export class ReplyStreamError extends Schema.TaggedError<ReplyStreamError>()("ReplyStreamError", { message: Schema.String, cause: Schema.Defect() }) {}
+
 const isReplyTool = (toolName: string) => toolName === "sendReply" || toolName === "sendMessage";
 
-const handleDiscordReply = async (message: Message<true>) => {
+const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: Message<true>) {
   // Ignore bot messages and channels that cannot receive replies:
   if (message.author.bot) return;
   if (!message.channel.isSendable()) return;
@@ -40,30 +45,31 @@ const handleDiscordReply = async (message: Message<true>) => {
   if (!message.member) return;
 
   // Accept a direct reply to the bot or an explicit mention:
-  const isReplyToBot = message.type === MessageType.Reply && message.mentions.repliedUser?.id === env.DISCORD_BOT_ID;
-  const mentionsBot = message.mentions.has(env.DISCORD_BOT_ID, { ignoreEveryone: true, ignoreRoles: true, ignoreRepliedUser: true });
+  const DISCORD_BOT_ID = yield* env.DISCORD_BOT_ID;
+  const DISCORD_BOT_NAME = yield* env.DISCORD_BOT_NAME;
+  const isReplyToBot = message.type === MessageType.Reply && message.mentions.repliedUser?.id === DISCORD_BOT_ID;
+  const mentionsBot = message.mentions.has(DISCORD_BOT_ID, { ignoreEveryone: true, ignoreRoles: true, ignoreRepliedUser: true });
   if (!isReplyToBot && !mentionsBot) return;
 
   // Keep typing while handling this message:
-  channelTypingManager.add(message.channelId);
+  yield* (yield* DiscordTyping).keep(message.channelId);
 
   // Identify the reply in logs and handle exhausted quota:
-  const logPrefix = `[Discord reply ${randomCode()}]`;
-  const startedAt = Date.now();
+  yield* Effect.annotateLogsScoped({ "Discord reply": randomCode() });
+  const startedAt = yield* Clock.currentTimeMillis;
 
-  logger.info(`${logPrefix} Reply started for message ${message.id} from @${message.author.username}`);
+  yield* Effect.logInfo(`Reply started for message ${message.id} from @${message.author.username}`);
 
-  if (openRouterQuota.isExhausted()) {
-    const reply = await message.reply(NO_QUOTA_REPLY);
-    logger.info(`${logPrefix} Context: no AI (OpenRouter quota exhausted)`);
-    logger.info(`${logPrefix} Reply: ${JSON.stringify(reply.content)}`);
-    logger.info(`${logPrefix} Reply finished in ${String(Date.now() - startedAt)}ms`);
-    channelTypingManager.sub(message.channelId);
+  if (yield* (yield* OpenRouterQuota).isExhausted) {
+    const reply = yield* tryDiscord(() => message.reply(NO_QUOTA_REPLY));
+    yield* Effect.logInfo("Context: no AI (OpenRouter quota exhausted)");
+    yield* Effect.logInfo(`Reply: ${JSON.stringify(reply.content)}`);
+    yield* Effect.logInfo(`Reply finished in ${String((yield* Clock.currentTimeMillis) - startedAt)}ms`);
     return;
   }
 
   // Fetch the target message and its history without including later messages:
-  const previousMessages = await message.channel.messages.fetch({ limit: 10, before: message.id });
+  const previousMessages = yield* tryDiscord(() => message.channel.messages.fetch({ limit: 10, before: message.id }));
   const canReadHistory = getDiscordChannelPermissions(message.member, message.channel)
     .has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]);
 
@@ -73,6 +79,22 @@ const handleDiscordReply = async (message: Message<true>) => {
 
   // Prepare the channel and target references for the AI context:
   const faleToolCallID = randomUUID();
+  const conversation = messages.map((element) => ({
+    id: element.id,
+    authorId: element.author.id,
+    authorLabel: element.member?.displayName ?? element.author.globalName ?? element.author.username,
+    content: element.content,
+    isSelf: element.author.id === DISCORD_BOT_ID,
+    isTarget: element.id === message.id,
+    createdAt: element.createdAt.toISOString(),
+    attachments: element.attachments.map((attachment) => ({
+      id: attachment.id,
+      name: attachment.name,
+      url: attachment.url,
+      mediaType: attachment.contentType,
+      size: attachment.size,
+    })),
+  }));
   const contextOutput: ToolResultPart["output"] = {
     type: "json",
     value: {
@@ -84,39 +106,37 @@ const handleDiscordReply = async (message: Message<true>) => {
       },
       referencedMessageId: message.id,
       referencedAuthorId: message.author.id,
-      mentionedUserIds: [...message.mentions.users.values()].filter((user) => user.id !== env.DISCORD_BOT_ID).map((user) => user.id),
+      mentionedUserIds: [...message.mentions.users.values()].filter((user) => user.id !== DISCORD_BOT_ID).map((user) => user.id),
       mentionedChannelIds: [...message.mentions.channels.values()].map((mentionedChannel) => mentionedChannel.id),
-      conversation: messages.map((element) => ({
-        id: element.id,
-        authorId: element.author.id,
-        authorLabel: element.member?.displayName ?? element.author.globalName ?? element.author.username,
-        content: element.content,
-        isSelf: element.author.id === env.DISCORD_BOT_ID,
-        isTarget: element.id === message.id,
-        createdAt: element.createdAt.toISOString(),
-        attachments: element.attachments.map((attachment) => ({
-          id: attachment.id,
-          name: attachment.name,
-          url: attachment.url,
-          mediaType: attachment.contentType,
-          size: attachment.size,
-        })),
-      })),
+      conversation,
     },
   };
 
   // Select the tools available for this conversation:
-  const requestApproval = async (actions: DiscordApprovalAction[], summary: string) => {
-    return requestDiscordApproval(message.channel, message.member!, actions, summary);
-  };
-  const discordTools = getDiscordToolsForMessage(message, requestApproval);
+  const requester = message.member;
+  const railway = yield* makeRailwaySession();
+  const requestApproval = (actions: DiscordApprovalAction[], summary: string) => requestDiscordApproval(message.channel, requester, actions, summary);
+  const tools = yield* toAiTools({
+    ...yield* makeDiscordToolsForMessage({ message, railway, requestApproval }),
+    ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
+    ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments) }),
+    ...((yield* Railway).isConfigured ? makeRailwayTools({ railway }) : {}),
+    ...yield* makeGithubTools(),
+    ...yield* makeWebTools(),
+  });
+
+  // Log from the AI SDK callbacks with this reply's annotations:
+  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+  const abortController = new AbortController();
+  yield* Effect.addFinalizer(() => Effect.sync(() => abortController.abort()));
 
   // Start generation and log tool activity:
   const result = streamText({
-    model: aiModel,
+    model: yield* AiModel,
+    abortSignal: abortController.signal,
     stopWhen: [stepCountIs(MAX_STEP), ({ steps }) => steps.at(-1)?.toolResults.some(({ toolName }) => isReplyTool(toolName)) ?? false],
     instructions: dedent`
-      Tu es ${env.DISCORD_BOT_NAME} (ce nom ne défini pas ton comportement), l'assistant Discord de la communauté « Le Royaume ».
+      Tu es ${DISCORD_BOT_NAME} (ce nom ne défini pas ton comportement), l'assistant Discord de la communauté « Le Royaume ».
 
       Donne la réponse dès la première phrase. Ajoute seulement les détails utiles. Écris en texte simple, avec des paragraphes courts séparés par une ligne vide. Utilise une liste à puces pour une énumération si elle facilite la lecture. Par défaut, évite les titres, le gras et les séparateurs comme \`---\`.
 
@@ -133,8 +153,8 @@ const handleDiscordReply = async (message: Message<true>) => {
       Réponds via \`sendReply\`. En cas d'échec, utilise \`sendMessage\` dans le même salon.
 
       Contexte d'exécution :
-      - Ton ID Discord : ${env.DISCORD_BOT_ID}
-      - Date et heure actuelles : ${day().tz().format("DD/MM/YYYY [à] HH[h]mm")}
+      - Ton ID Discord : ${DISCORD_BOT_ID}
+      - Date et heure actuelles : ${formatFrenchDateTime(yield* DateTime.now, "Europe/Paris")}
 
       Le message cible est marqué isTarget.
       Chaque message liste les métadonnées de ses pièces jointes. Utilise \`readFile\` avec l'ID de la pièce jointe si tu as besoin de lire son contenu. Si le message demande de traiter une image sans la préciser, privilégie les images du message cible, puis celles du message auquel il répond.
@@ -155,18 +175,11 @@ const handleDiscordReply = async (message: Message<true>) => {
       const triedReply = steps.some((step) => step.toolCalls.some(({ toolName }) => toolName === "sendReply"));
       return { toolChoice: { type: "tool", toolName: triedReply ? "sendMessage" : "sendReply" } };
     },
-    tools: {
-      ...discordTools,
-      ...discordMetricTools,
-      ...fileTools,
-      ...(env.RAILWAY_TOKEN === undefined ? {} : railwayTools),
-      ...githubTools,
-      ...webTools,
-    },
+    tools,
     onToolExecutionStart: ({ toolCall }) => {
       // Omit reply, approval and sandbox file contents from tool logs:
       if (toolCall.toolName === "proposeDiscordActions" || isReplyTool(toolCall.toolName)) {
-        logger.info(`${logPrefix} Tool ${toolCall.toolName}`);
+        runSync(Effect.logInfo(`Tool ${toolCall.toolName}`));
         return;
       }
 
@@ -176,10 +189,10 @@ const handleDiscordReply = async (message: Message<true>) => {
       }) : (
         input
       );
-      logger.info(`${logPrefix} Tool ${toolCall.toolName} ${JSON.stringify(loggedInput)}`);
+      runSync(Effect.logInfo(`Tool ${toolCall.toolName} ${JSON.stringify(loggedInput)}`));
     },
     onStepEnd: ({ stepNumber, text }) => {
-      if (text) logger.info(`${logPrefix} Step ${String(stepNumber + 1)} text: ${text}`);
+      if (text) runSync(Effect.logInfo(`Step ${String(stepNumber + 1)} text: ${text}`));
     },
     // Let the Discord handler record stream errors:
     onError: () => undefined,
@@ -188,48 +201,52 @@ const handleDiscordReply = async (message: Message<true>) => {
   // Consume stream results and collect the replies:
   const sentReplies: string[] = [];
 
-  for await (const part of result.stream) {
+  yield* Stream.fromAsyncIterable(result.stream, (cause) => new ReplyStreamError({ message: "Reply stream failed", cause })).pipe(Stream.runForEach((part) => Effect.gen(function* () {
     if (part.type === "error") {
-      throw new Error("Reply stream failed", { cause: part.error });
+      return yield* new ReplyStreamError({ message: "Reply stream failed", cause: part.error });
     }
 
     if (part.type === "tool-error") {
-      await reportError(part.error, `${logPrefix} Tool ${part.toolName} failed`);
-      continue;
+      yield* reportError(part.error, `Tool ${part.toolName} failed`);
+      return;
     }
 
     if (part.type !== "tool-result" || !isReplyTool(part.toolName)) {
-      continue;
+      return;
     }
 
     const input: unknown = part.input;
     if (typeof input === "object" && input !== null && "content" in input && typeof input.content === "string") {
       sentReplies.push(input.content);
     }
-  }
+  })));
 
   // Log the reply and save usage for all steps:
-  const durationMs = Date.now() - startedAt;
-  const [steps, usage] = await Promise.all([result.steps, result.usage]);
+  const durationMs = (yield* Clock.currentTimeMillis) - startedAt;
+  const [steps, usage] = yield* Effect.all([
+    Effect.tryPromise({ try: () => result.steps, catch: (cause) => new ReplyStreamError({ message: "Reply steps failed", cause }) }),
+    Effect.tryPromise({ try: () => result.usage, catch: (cause) => new ReplyStreamError({ message: "Reply usage failed", cause }) }),
+  ], { concurrency: "unbounded" });
 
   const replied = steps.some((step) => step.toolResults.some(({ toolName }) => isReplyTool(toolName)));
   if (!replied) {
-    logger.warn(`${logPrefix} No reply was sent in ${String(steps.length)} steps`);
+    yield* Effect.logWarning(`No reply was sent in ${String(steps.length)} steps`);
   }
 
-  logger.info(`${logPrefix} Context: ${aiUsage.formatTokens(usage)}`);
-  logger.info(`${logPrefix} Reply: ${sentReplies.length ? JSON.stringify(sentReplies.join("\n")) : "(none)"}`);
-  logger.info(`${logPrefix} Reply finished in ${String(durationMs)}ms`);
+  yield* Effect.logInfo(`Context: ${aiUsage.formatTokens(usage)}`);
+  yield* Effect.logInfo(`Reply: ${sentReplies.length ? JSON.stringify(sentReplies.join("\n")) : "(none)"}`);
+  yield* Effect.logInfo(`Reply finished in ${String(durationMs)}ms`);
 
   // Price the observed model usage and persist it:
   const modelUsed = steps.at(-1)?.model.modelId;
   if (modelUsed === undefined) {
-    throw new Error("Cannot resolve the used model: no step available");
+    return yield* new ReplyStreamError({ message: "Cannot resolve the used model: no step available", cause: undefined });
   }
 
-  const prices = await openRouterApi.computeUsagePrices(modelUsed, usage);
+  const prices = yield* (yield* OpenRouterPricing).computeUsagePrices(modelUsed, usage);
 
-  await postgres.insert(tableModelUsage).values({
+  const postgres = yield* Postgres;
+  yield* tryPostgres(() => postgres.insert(tableModelUsage).values({
     cause: "reply_to_message",
     stepCount: steps.length,
     inputTokenCount: usage.inputTokens ?? 0,
@@ -237,20 +254,11 @@ const handleDiscordReply = async (message: Message<true>) => {
     inputPrice: prices.inputPrice,
     outputPrice: prices.outputPrice,
     modelUsed,
-  });
+  }));
+}, Effect.scoped);
 
-  // Release this message's typing indicator:
-  channelTypingManager.sub(message.channel.id);
-};
-
-trigger.discordEvent({
+export const messageCreateTrigger = trigger.discordEvent({
   eventName: "messageCreate",
-  handler: async (message) => {
-    if (!message.inGuild()) return;
-    return discordReplyContext.run({ guildId: message.guildId }, async () => handleDiscordReply(message));
-  },
-  onError: async (error, message) => {
-    channelTypingManager.sub(message.channelId);
-    await reportError(error, "Discord reply failed");
-  },
+  handler: (message) => message.inGuild() ? handleDiscordReply(message) : Effect.void,
+  onError: (error) => reportError(error, "Discord reply failed"),
 });

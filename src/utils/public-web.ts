@@ -1,4 +1,5 @@
 import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
+import { Effect, Schema } from "effect";
 import { lookup } from "node:dns";
 import { get as httpGet } from "node:http";
 import { get as httpsGet } from "node:https";
@@ -24,22 +25,35 @@ for (const [network, prefix] of [
   ["224.0.0.0", 3],
 ] as const) nonPublic.addSubnet(network, prefix);
 nonPublic.addSubnet("2001::", 23, "ipv6");
+nonPublic.addSubnet("2001:db8::", 32, "ipv6");
 nonPublic.addSubnet("2002::", 16, "ipv6");
 nonPublic.addSubnet("3fff::", 20, "ipv6");
 const globalIpv6 = new BlockList();
 globalIpv6.addSubnet("2000::", 3, "ipv6");
 
-const isPublicAddress = (address: string) => {
+export const isPublicAddress = (address: string) => {
   const family = isIP(address);
   if (family === 4) return !nonPublic.check(address);
   return family === 6 && globalIpv6.check(address, "ipv6") && !nonPublic.check(address, "ipv6");
 };
 
-export class PublicWebError extends Error {
-  public constructor(public readonly code: "invalid_url" | "non_public_url" | "body_too_large" | "unsupported_encoding") {
-    super(code);
+/** A request the public web policy refuses, reported to the model with its code */
+export class PublicWebError extends Schema.TaggedError<PublicWebError>()("PublicWebError", {
+  code: Schema.Literals(["invalid_url", "non_public_url", "body_too_large", "unsupported_encoding"]),
+}) {
+  public override get message() {
+    return this.code;
   }
 }
+
+/** A network failure while reading a public page */
+export class WebRequestError extends Schema.TaggedError<WebRequestError>()("WebRequestError", { cause: Schema.Defect() }) {
+  public override get message() {
+    return this.cause instanceof Error ? this.cause.message : String(this.cause);
+  }
+}
+
+const toWebError = (cause: unknown) => cause instanceof PublicWebError ? cause : new WebRequestError({ cause });
 
 export const parseWebUrl = (value: string, base?: URL) => {
   const url = URL.parse(value, base);
@@ -48,17 +62,16 @@ export const parseWebUrl = (value: string, base?: URL) => {
   return url;
 };
 
-export const getPublicPage = async (url: URL, headers: OutgoingHttpHeaders, signal: AbortSignal): Promise<IncomingMessage> => {
+export const getPublicPage = Effect.fn("getPublicPage")(function* (url: URL, headers: OutgoingHttpHeaders) {
   // Reject non-public IP literals and explicit ports:
   const hostname = url.hostname.replace(/^\[|\]$/gu, "");
-  if (isIP(hostname) !== 0 && !isPublicAddress(hostname)) throw new PublicWebError("non_public_url");
-  if (url.port) throw new PublicWebError("invalid_url");
+  if (isIP(hostname) !== 0 && !isPublicAddress(hostname)) return yield* new PublicWebError({ code: "non_public_url" });
+  if (url.port) return yield* new PublicWebError({ code: "invalid_url" });
 
   const get = url.protocol === "https:" ? httpsGet : httpGet;
-  return new Promise((resolve, reject) => {
+  return yield* Effect.callback<IncomingMessage, PublicWebError | WebRequestError>((resume) => {
     const request = get(url, {
       headers,
-      signal,
       agent: false,
       // Validate the addresses that the socket can connect to:
       lookup: (host, options, callback) => {
@@ -66,15 +79,18 @@ export const getPublicPage = async (url: URL, headers: OutgoingHttpHeaders, sign
           if (error) return callback(error, "", 0);
           const candidates = addresses.filter(({ address }) => isPublicAddress(address));
           const first = candidates[0];
-          if (first === undefined) return callback(new PublicWebError("non_public_url"), "", 0);
+          if (first === undefined) return callback(new PublicWebError({ code: "non_public_url" }), "", 0);
           if (options.all === true) return callback(null, candidates);
           return callback(null, first.address, first.family);
         });
       },
-    }, resolve);
-    request.on("error", reject);
+    }, (response) => resume(Effect.succeed(response)));
+    request.on("error", (error) => resume(Effect.fail(toWebError(error))));
+
+    // Abort the request when the caller is interrupted, such as on timeout:
+    return Effect.sync(() => request.destroy());
   });
-};
+});
 
 const maxBytes = 1024 * 1024;
 const decompressors = {
@@ -83,31 +99,34 @@ const decompressors = {
   br: createBrotliDecompress,
 };
 
+// Collect a Node.js stream within the size limit (pipeline expects an async function):
 const collect = async (source: AsyncIterable<Buffer>) => {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of source) {
     total += chunk.length;
-    if (total > maxBytes) throw new PublicWebError("body_too_large");
+    if (total > maxBytes) throw new PublicWebError({ code: "body_too_large" });
     chunks.push(chunk);
   }
   return Buffer.concat(chunks, total);
 };
 
-export const readPageBody = async (response: IncomingMessage, signal: AbortSignal): Promise<Buffer> => {
+export const readPageBody = Effect.fn("readPageBody")(function* (response: IncomingMessage) {
   // Reject oversized responses before reading their bodies:
   const encoding = response.headers["content-encoding"]?.toLowerCase() ?? "identity";
   if (Number(response.headers["content-length"]) > maxBytes) {
     response.destroy();
-    throw new PublicWebError("body_too_large");
+    return yield* new PublicWebError({ code: "body_too_large" });
   }
 
   // Apply the same size limit to plain and decompressed bytes:
-  if (encoding === "identity") return collect(response as AsyncIterable<Buffer>);
+  if (encoding === "identity") {
+    return yield* Effect.tryPromise({ try: () => collect(response as AsyncIterable<Buffer>), catch: toWebError }).pipe(Effect.onInterrupt(() => Effect.sync(() => response.destroy())));
+  }
   if (!Object.hasOwn(decompressors, encoding)) {
     response.destroy();
-    throw new PublicWebError("unsupported_encoding");
+    return yield* new PublicWebError({ code: "unsupported_encoding" });
   }
   const decompress = decompressors[encoding as keyof typeof decompressors];
-  return pipeline(response, decompress(), collect, { signal });
-};
+  return yield* Effect.tryPromise({ try: (signal) => pipeline(response, decompress(), collect, { signal }), catch: toWebError });
+});
