@@ -16,7 +16,7 @@ import { tableModelUsage } from "#/tables/model-usage.table";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
 import { makeFileTools } from "#/tools/file";
 import { makeGithubTools } from "#/tools/github";
-import { makeRailwayTools } from "#/tools/railway";
+import { makeSandboxTools } from "#/tools/sandbox";
 import { makeWebTools } from "#/tools/web";
 import { toAiTools } from "#/utils/ai-tool";
 import { formatFrenchDateTime } from "#/utils/day";
@@ -118,7 +118,7 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
     ...yield* makeDiscordToolsForMessage({ message, requestApproval }),
     ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
     ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments) }),
-    ...((yield* Railway).isConfigured ? yield* makeRailwayTools() : {}),
+    ...((yield* Railway).isConfigured ? yield* makeSandboxTools() : {}),
     ...yield* makeGithubTools(),
     ...yield* makeWebTools(),
   });
@@ -182,7 +182,7 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
       }
 
       const input: unknown = toolCall.input;
-      const loggedInput = toolCall.toolName === "writeRailwayFile" || toolCall.toolName === "uploadRailwayAttachment" ? ({
+      const loggedInput = toolCall.toolName === "writeSandboxFile" || toolCall.toolName === "uploadSandboxAttachment" ? ({
         path: input !== null && typeof input === "object" && "path" in input ? input.path : undefined,
       }) : (
         input

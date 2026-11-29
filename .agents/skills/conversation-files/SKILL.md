@@ -1,6 +1,6 @@
 ---
 name: conversation-files
-description: MUST be loaded before adding, changing, or reviewing a tool that reads, produces, or sends a file, such as Discord attachments, readFile, Railway sandbox files, or sendReply and sendMessage attachments. Covers fileIds, what the model sees, image and PDF support, and size limits.
+description: MUST be loaded before adding, changing, or reviewing a tool that reads, produces, or sends a file, such as Discord attachments, readFile, sandbox files, or sendReply and sendMessage attachments. Covers fileIds, what the model sees, image and PDF support, and size limits.
 ---
 
 # Conversation files
@@ -10,9 +10,9 @@ Files move between tools through the model: a tool that produces a file returns 
 ## Flow
 
 1. The reply context lists each Discord attachment's metadata (`id`, `name`, `mediaType`, `size`) without its content, in [message-create.djs-event.ts](../../../src/triggers/message-create.djs-event.ts).
-2. A producing tool returns the file. `readFile` in [src/tools/file.ts](../../../src/tools/file.ts) downloads a Discord attachment by its ID, and `readRailwayFile` in [src/tools/railway.ts](../../../src/tools/railway.ts) reads a sandbox file.
+2. A producing tool returns the file. `readFile` in [src/tools/file.ts](../../../src/tools/file.ts) downloads a Discord attachment by its ID, and `readSandboxFile` in [src/tools/sandbox.ts](../../../src/tools/sandbox.ts) reads a sandbox file.
 3. The producing tool's `toModelOutput` puts `conversationFilePart(toolCallId, file)` first in a `content` output. The model receives `{ fileId, filename, mediaType, size }` as text. The bytes go in the part's `providerOptions`, which the OpenRouter provider does not send to the model.
-4. A consuming tool, such as `sendReply`, `sendMessage` or `uploadRailwayAttachment`, takes `fileId`s and recovers each file with `findConversationFile(options.messages, fileId)` from [src/utils/conversation-file.ts](../../../src/utils/conversation-file.ts).
+4. A consuming tool, such as `sendReply`, `sendMessage` or `uploadSandboxAttachment`, takes `fileId`s and recovers each file with `findConversationFile(options.messages, fileId)` from [src/utils/conversation-file.ts](../../../src/utils/conversation-file.ts).
 
 ```ts
 readExample: effectTool({
@@ -37,6 +37,6 @@ Report whether the content was included, such as `contentIncluded` in `readFile`
 
 - MUST pass files between tools by `fileId`. NEVER add a dependency from one tool group to another to share files, and NEVER return file bytes as JSON or text that the model would receive.
 - MUST put `conversationFilePart` first in the output content, because `findConversationFile` reads the first part.
-- MUST bound every file a tool produces or downloads, such as the 10 MiB limit of `readFile` and `readRailwayFile` and the 25 MiB attachment budget of `sendReply` and `sendMessage`, and check the limit while reading, not only from the declared size.
+- MUST bound every file a tool produces or downloads, such as the 10 MiB limit of `readFile` and `readSandboxFile` and the 25 MiB attachment budget of `sendReply` and `sendMessage`, and check the limit while reading, not only from the declared size.
 - MUST only send attachments in the channel that triggered the reply. See [discord-tools](../discord-tools/SKILL.md).
-- MUST keep file inputs out of tool logs. `onToolExecutionStart` in `message-create.djs-event.ts` logs only the path for `writeRailwayFile` and `uploadRailwayAttachment`.
+- MUST keep file inputs out of tool logs. `onToolExecutionStart` in `message-create.djs-event.ts` logs only the path for `writeSandboxFile` and `uploadSandboxAttachment`.

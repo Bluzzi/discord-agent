@@ -7,7 +7,7 @@ const maxFileBytes = 10 * 1024 * 1024;
 const sandboxId = Schema.String.check(Schema.isMinLength(1));
 const path = Schema.String.check(Schema.isStartingWith("/"), Schema.isMaxLength(1024));
 
-export const makeRailwayTools = Effect.fn("makeRailwayTools")(function* () {
+export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
   const railway = yield* Railway;
   const createdSandboxIds = new Set<string>();
 
@@ -21,7 +21,7 @@ export const makeRailwayTools = Effect.fn("makeRailwayTools")(function* () {
   ), { concurrency: "unbounded", discard: true }));
 
   return {
-    createRailwaySandbox: effectTool({
+    createSandbox: effectTool({
       description: "Create an isolated Linux VM for this reply. Create it once and pass the returned sandboxId to later tools. It is destroyed after the reply.",
       inputSchema: Schema.Struct({}),
       execute: () => Effect.gen(function* () {
@@ -31,16 +31,16 @@ export const makeRailwayTools = Effect.fn("makeRailwayTools")(function* () {
         return { sandboxId: sandbox.id };
       }),
     }),
-    runRailwayCommand: effectTool({
-      description: "Run a shell command in the Railway VM for up to 60 seconds.",
+    runSandboxCommand: effectTool({
+      description: "Run a shell command in the sandbox VM for up to 60 seconds.",
       inputSchema: Schema.Struct({ sandboxId, command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16000)) }),
       execute: ({ sandboxId, command }) => Effect.gen(function* () {
         const sandbox = yield* connect(sandboxId);
         return yield* tryRailway(() => sandbox.execHttp(command, { timeoutSec: 60 }), "75 seconds");
       }),
     }),
-    uploadRailwayAttachment: effectTool({
-      description: "Copy a file into the Railway VM using a fileId returned by another tool, such as readFile.",
+    uploadSandboxAttachment: effectTool({
+      description: "Copy a file into the sandbox VM using a fileId returned by another tool, such as readFile.",
       inputSchema: Schema.Struct({ sandboxId, path, fileId: Schema.String.check(Schema.isMinLength(1)) }),
       execute: ({ sandboxId, fileId, path }, { messages }) => Effect.gen(function* () {
         // Recover the original bytes from an earlier tool result in this conversation:
@@ -53,8 +53,8 @@ export const makeRailwayTools = Effect.fn("makeRailwayTools")(function* () {
         return { path };
       }),
     }),
-    writeRailwayFile: effectTool({
-      description: "Write text to an absolute path in the Railway VM.",
+    writeSandboxFile: effectTool({
+      description: "Write text to an absolute path in the sandbox VM.",
       inputSchema: Schema.Struct({ sandboxId, path, content: Schema.String.check(Schema.isMaxLength(64000)) }),
       execute: ({ sandboxId, path, content }) => Effect.gen(function* () {
         const sandbox = yield* connect(sandboxId);
@@ -62,8 +62,8 @@ export const makeRailwayTools = Effect.fn("makeRailwayTools")(function* () {
         return { path };
       }),
     }),
-    readRailwayFile: effectTool({
-      description: "Read a file from the Railway VM. Returns a fileId to attach it with sendReply or sendMessage. Max 10 MiB.",
+    readSandboxFile: effectTool({
+      description: "Read a file from the sandbox VM. Returns a fileId to attach it with sendReply or sendMessage. Max 10 MiB.",
       inputSchema: Schema.Struct({
         sandboxId,
         path,

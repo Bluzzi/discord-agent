@@ -17,7 +17,7 @@ const imageData = Schema.String.check(Schema.isPattern(/^data:image\/[a-z0-9.+-]
 const jsonObject = Schema.Record(Schema.String, Schema.Json);
 const autoArchiveDuration = Schema.Literals([60, 1440, 4320, 10080]);
 
-const replyAttachments = Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(Schema.isMaxLength(10)).annotate({ description: "fileIds returned by tools such as readFile or readRailwayFile" });
+const replyAttachments = Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(Schema.isMaxLength(10)).annotate({ description: "fileIds returned by tools such as readFile or readSandboxFile" });
 
 /** Resolve the files returned by earlier tool calls within the Discord attachment budget */
 const readReplyFiles = Effect.fnUntraced(function* (messages: readonly ModelMessage[], fileIds: readonly string[]) {
