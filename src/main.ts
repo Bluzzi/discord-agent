@@ -10,22 +10,18 @@ import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { Railway } from "#/integrations/railway.client";
-import { channelMetadataSaverTrigger } from "#/triggers/channel-metadata-saver.djs-event";
-import { discordVoiceMinuteCron } from "#/triggers/discord-voice-minute.cron";
-import { guildInventorySyncTrigger } from "#/triggers/guild-inventory-sync.djs-event";
-import { guildMemberSaverTrigger } from "#/triggers/guild-member-saver.djs-event";
-import { guildUpdateTrigger } from "#/triggers/guild-update.djs-event";
-import { interactionCreateTrigger } from "#/triggers/interaction-create.djs-event";
-import { messageCreateTrigger } from "#/triggers/message-create.djs-event";
-import { messageUpdateTrigger } from "#/triggers/message-update.djs-event";
-import { newMessageSaverTrigger } from "#/triggers/new-message-saver.djs-event";
-import { openRouterQuotaCron } from "#/triggers/openrouter-quota.cron";
-import { userUpdateTrigger } from "#/triggers/user-update.djs-event";
-import { voiceStateUpdateTrigger } from "#/triggers/voice-state-update.djs-event";
+import { aiReplyTrigger } from "#/triggers/ai-reply.trigger";
+import { discordApprovalTrigger } from "#/triggers/discord-approval.trigger";
+import { discordChannelSyncTrigger } from "#/triggers/discord-channel-sync.trigger";
+import { discordGuildSyncTrigger } from "#/triggers/discord-guild-sync.trigger";
+import { discordMemberSyncTrigger } from "#/triggers/discord-member-sync.trigger";
+import { discordMessageSyncTrigger } from "#/triggers/discord-message-sync.trigger";
+import { discordPresenceTrigger } from "#/triggers/discord-presence.trigger";
+import { discordVoiceMinuteTrigger } from "#/triggers/discord-voice-minute.trigger";
+import { openRouterQuotaTrigger } from "#/triggers/openrouter-quota.trigger";
 import { env } from "#/utils/env";
 import { loggerLayer } from "#/utils/logger";
-import { trigger, Triggers } from "#/utils/trigger";
-import { ActivityType } from "discord.js";
+import { Triggers } from "#/utils/trigger";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Cause, Config, Effect, Layer, Redacted } from "effect";
 import { join } from "node:path";
@@ -42,34 +38,20 @@ const main = Effect.gen(function* () {
   const postgres = yield* Postgres;
   yield* tryPostgres(() => migrate(postgres, { migrationsFolder: join(process.cwd(), "drizzle") }));
 
-  // Set the bot's initial presence when Discord is ready:
-  yield* trigger.discordEvent({
-    eventName: "clientReady",
-    handler: (readyClient) => Effect.gen(function* () {
-      readyClient.user.setPresence({
-        activities: [{ name: "Custom Status", type: ActivityType.Custom, state: "📜 Je respecte le règlement." }],
-      });
-      yield* Effect.logInfo(`Discord bot successfully started!! Logged in as ${readyClient.user.tag}`);
-    }),
-  });
+  // Register every trigger before connecting, so no startup event is missed:
+  yield* discordPresenceTrigger;
+  yield* aiReplyTrigger;
+  yield* discordApprovalTrigger;
+  yield* discordGuildSyncTrigger;
+  yield* discordChannelSyncTrigger;
+  yield* discordMemberSyncTrigger;
+  yield* discordMessageSyncTrigger;
+  yield* discordVoiceMinuteTrigger;
+  yield* openRouterQuotaTrigger;
 
-  // Register Discord events before connecting:
-  yield* channelMetadataSaverTrigger;
-  yield* guildInventorySyncTrigger;
-  yield* guildMemberSaverTrigger;
-  yield* guildUpdateTrigger;
-  yield* interactionCreateTrigger;
-  yield* messageCreateTrigger;
-  yield* messageUpdateTrigger;
-  yield* newMessageSaverTrigger;
-  yield* userUpdateTrigger;
-  yield* voiceStateUpdateTrigger;
+  // Connect to Discord:
   const client = yield* DiscordClient;
   yield* tryDiscord(() => client.login(Redacted.value(DISCORD_BOT_TOKEN)));
-
-  // Start scheduled jobs:
-  yield* discordVoiceMinuteCron;
-  yield* openRouterQuotaCron;
 
   // Run until SIGTERM or SIGINT, then stop listening before the layers drain and close:
   return yield* Effect.never;

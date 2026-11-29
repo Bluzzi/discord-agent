@@ -20,7 +20,7 @@ const saveChannelMetadata = Effect.fn("saveChannelMetadata")(function* (channel:
   yield* saveDiscordChannels(guildId, [channel], categoryIds);
 });
 
-export const channelMetadataSaverTrigger = Effect.all([
+export const discordChannelSyncTrigger = Effect.all([
   trigger.discordEvent({ eventName: "channelCreate", handler: saveChannelMetadata }),
   trigger.discordEvent({ eventName: "threadCreate", handler: saveChannelMetadata }),
   trigger.discordEvent({

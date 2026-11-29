@@ -8,7 +8,7 @@ import { EmbedBuilder, MessageFlags } from "discord.js";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 
-export const interactionCreateTrigger = trigger.discordEvent({
+export const discordApprovalTrigger = trigger.discordEvent({
   eventName: "interactionCreate",
   handler: (interaction) => Effect.gen(function* () {
     // Accept approval buttons in a server:

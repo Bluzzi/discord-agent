@@ -7,7 +7,7 @@ import { trigger } from "#/utils/trigger";
 import dedent from "dedent";
 import { Effect } from "effect";
 
-export const openRouterQuotaCron = trigger.cron({
+export const openRouterQuotaTrigger = trigger.cron({
   cronName: "openrouter-quota",
   cronPattern: "* * * * *",
   triggerAtStartup: true,

@@ -263,7 +263,7 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
   })));
 }, Effect.scoped);
 
-export const messageCreateTrigger = trigger.discordEvent({
+export const aiReplyTrigger = trigger.discordEvent({
   eventName: "messageCreate",
   handler: (message) => message.inGuild() ? handleDiscordReply(message) : Effect.void,
   onError: (error) => reportError(error, "Discord reply failed"),

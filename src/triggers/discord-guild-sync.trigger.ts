@@ -8,7 +8,7 @@ import { trigger } from "#/utils/trigger";
 import { ChannelType } from "discord.js";
 import { Effect } from "effect";
 
-export const guildInventorySyncTrigger = Effect.gen(function* () {
+export const discordGuildSyncTrigger = Effect.gen(function* () {
   // Take one inventory per guild, even if startup and availability events overlap:
   const syncingGuilds = new Set<string>();
 
@@ -44,6 +44,15 @@ export const guildInventorySyncTrigger = Effect.gen(function* () {
     trigger.discordEvent({
       eventName: "guildAvailable",
       handler: (guild) => guild.client.isReady() ? syncGuildInventory(guild) : Effect.void,
+    }),
+
+    // Save a renamed guild:
+    trigger.discordEvent({
+      eventName: "guildUpdate",
+      handler: (oldGuild, guild) => Effect.gen(function* () {
+        if (oldGuild.name === guild.name) return;
+        yield* saveDiscordGuild(guild);
+      }),
     }),
   ], { discard: true });
 });
