@@ -7,7 +7,7 @@ export const railwayFileSchema = Schema.Struct({
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u)),
 });
 
-/** Track the sandboxes created during one reply so later tools only reach those */
+/** Track the sandboxes created during one reply so later tools only reach those, and destroy them when the reply ends */
 export const makeRailwaySession = Effect.fnUntraced(function* () {
   const railway = yield* Railway;
   const createdSandboxIds = new Set<string>();
@@ -15,10 +15,21 @@ export const makeRailwaySession = Effect.fnUntraced(function* () {
   const create = railway.create.pipe(Effect.tap((sandbox) => Effect.sync(() => createdSandboxIds.add(sandbox.id))));
 
   const connect = Effect.fn("RailwaySession.connect")(function* (sandboxId: string) {
-    // Accept only a sandbox ID returned by a successful tool call in this run:
-    if (!createdSandboxIds.has(sandboxId)) return yield* new RailwayError({ cause: new Error("Sandbox ID not created in this conversation") });
+    // Accept only a running sandbox ID returned by a successful tool call in this run:
+    if (!createdSandboxIds.has(sandboxId)) return yield* new RailwayError({ cause: new Error("Sandbox ID not created in this conversation or already destroyed") });
     return yield* railway.connect(sandboxId);
   });
+
+  const destroy = Effect.fn("RailwaySession.destroy")(function* (sandboxId: string) {
+    const sandbox = yield* connect(sandboxId);
+    yield* tryRailway(() => sandbox.destroy());
+    createdSandboxIds.delete(sandboxId);
+  });
+
+  // Destroy the sandboxes still running once the reply is sent, has failed or was interrupted:
+  yield* Effect.addFinalizer(() => Effect.forEach([...createdSandboxIds], (sandboxId) => destroy(sandboxId).pipe(
+    Effect.catch((error) => Effect.logWarning(`Railway sandbox ${sandboxId} not destroyed:`, error)),
+  ), { concurrency: "unbounded", discard: true }));
 
   const readReplyFiles = Effect.fn("RailwaySession.readReplyFiles")(function* (files: readonly (typeof railwayFileSchema.Type)[]) {
     // Read the requested files within the Discord attachment budget:
@@ -35,7 +46,7 @@ export const makeRailwaySession = Effect.fnUntraced(function* () {
     return attachments;
   });
 
-  return { create, connect, readReplyFiles };
+  return { create, connect, destroy, readReplyFiles };
 });
 
 export type RailwaySession = Effect.Success<ReturnType<typeof makeRailwaySession>>;

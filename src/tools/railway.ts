@@ -55,11 +55,7 @@ export const makeRailwayTools = ({ railway }: { railway: RailwaySession }) => {
     destroyRailwaySandbox: effectTool({
       description: "Destroy the Railway VM when it is no longer needed. Leave it running if sendReply or sendMessage needs to attach its files.",
       inputSchema: sandboxInput,
-      execute: ({ sandboxId }) => Effect.gen(function* () {
-        const sandbox = yield* railway.connect(sandboxId);
-        yield* tryRailway(() => sandbox.destroy());
-        return { status: "destroyed" };
-      }),
+      execute: ({ sandboxId }) => railway.destroy(sandboxId).pipe(Effect.as({ status: "destroyed" })),
     }),
   };
 };
