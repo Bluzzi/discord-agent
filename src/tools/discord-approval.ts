@@ -21,7 +21,7 @@ export const makeDiscordApprovalTools = <E, R>({ tools, actionNames, guildId, re
   }));
 
   return {
-    proposeDiscordActions: effectTool({
+    discord_proposeActions: effectTool({
       description: "Ask the requesting member to approve Discord actions, including creations, updates and deletions. Submit all intended changes in execution order. Returns immediately with an approval message URL. The actions are still pending.",
       inputSchema: Schema.Struct({
         actions: Schema.Array(Schema.Union(actions)).check(Schema.isMinLength(1), Schema.isMaxLength(10)),

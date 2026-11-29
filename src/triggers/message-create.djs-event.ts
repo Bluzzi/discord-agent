@@ -34,7 +34,7 @@ const MAX_STEP = 50;
 
 export class ReplyStreamError extends Schema.TaggedError<ReplyStreamError>()("ReplyStreamError", { message: Schema.String, cause: Schema.Defect() }) {}
 
-const isReplyTool = (toolName: string) => toolName === "sendReply" || toolName === "sendMessage";
+const isReplyTool = (toolName: string) => toolName === "discord_sendReply" || toolName === "discord_sendMessage";
 
 const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: Message<true>) {
   // Ignore bot messages and channels that cannot receive replies:
@@ -146,43 +146,43 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
 
       Si on te demande des informations sauvegardés en mémoire concernant les utilisateurs, explique que c'est désormais <@1573860551610863766> et <@1574150367325855856> qui gèrent ceci.
 
-      Si proposeDiscordActions est disponible et que la demande nécessite des créations, des modifications ou des suppressions, regroupe les actions prévues dans un seul plan. Un résultat waiting_approval indique que les actions sont en attente d'un clic du demandeur sur le bouton « Approuver ». Continue les autres tâches.
+      Si discord_proposeActions est disponible et que la demande nécessite des créations, des modifications ou des suppressions, regroupe les actions prévues dans un seul plan. Un résultat waiting_approval indique que les actions sont en attente d'un clic du demandeur sur le bouton « Approuver ». Continue les autres tâches.
 
-      Réponds via \`sendReply\`. En cas d'échec, utilise \`sendMessage\` dans le même salon.
+      Réponds via \`discord_sendReply\`. En cas d'échec, utilise \`discord_sendMessage\` dans le même salon.
 
       Contexte d'exécution :
       - Ton ID Discord : ${DISCORD_BOT_ID}
       - Date et heure actuelles : ${formatFrenchDateTime(yield* DateTime.now, "Europe/Paris")}
 
       Le message cible est marqué isTarget.
-      Chaque message liste les métadonnées de ses pièces jointes. Utilise \`readFile\` avec l'ID de la pièce jointe si tu as besoin de lire son contenu. Si le message demande de traiter une image sans la préciser, privilégie les images du message cible, puis celles du message auquel il répond.
+      Chaque message liste les métadonnées de ses pièces jointes. Utilise \`file_read\` avec l'ID de la pièce jointe si tu as besoin de lire son contenu. Si le message demande de traiter une image sans la préciser, privilégie les images du message cible, puis celles du message auquel il répond.
     `,
     messages: [
       {
         role: "assistant",
-        content: [{ type: "tool-call", toolCallId: faleToolCallID, toolName: "getReplyContext", input: {} }],
+        content: [{ type: "tool-call", toolCallId: faleToolCallID, toolName: "discord_getReplyContext", input: {} }],
       },
       {
         role: "tool",
-        content: [{ type: "tool-result", toolCallId: faleToolCallID, toolName: "getReplyContext", output: contextOutput }],
+        content: [{ type: "tool-result", toolCallId: faleToolCallID, toolName: "discord_getReplyContext", output: contextOutput }],
       },
     ],
     prepareStep: ({ stepNumber, steps }) => {
       // Reserve the final step for sending a reply or its fallback:
       if (stepNumber !== MAX_STEP - 1) return { toolChoice: "required" };
-      const triedReply = steps.some((step) => step.toolCalls.some(({ toolName }) => toolName === "sendReply"));
-      return { toolChoice: { type: "tool", toolName: triedReply ? "sendMessage" : "sendReply" } };
+      const triedReply = steps.some((step) => step.toolCalls.some(({ toolName }) => toolName === "discord_sendReply"));
+      return { toolChoice: { type: "tool", toolName: triedReply ? "discord_sendMessage" : "discord_sendReply" } };
     },
     tools,
     onToolExecutionStart: ({ toolCall }) => {
       // Omit reply, approval and sandbox file contents from tool logs:
-      if (toolCall.toolName === "proposeDiscordActions" || isReplyTool(toolCall.toolName)) {
+      if (toolCall.toolName === "discord_proposeActions" || isReplyTool(toolCall.toolName)) {
         runSync(Effect.logInfo(`Tool ${toolCall.toolName}`));
         return;
       }
 
       const input: unknown = toolCall.input;
-      const loggedInput = toolCall.toolName === "writeSandboxFile" || toolCall.toolName === "uploadSandboxAttachment" ? ({
+      const loggedInput = toolCall.toolName === "sandbox_writeFile" || toolCall.toolName === "sandbox_uploadAttachment" ? ({
         path: input !== null && typeof input === "object" && "path" in input ? input.path : undefined,
       }) : (
         input

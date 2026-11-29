@@ -17,7 +17,7 @@ const imageData = Schema.String.check(Schema.isPattern(/^data:image\/[a-z0-9.+-]
 const jsonObject = Schema.Record(Schema.String, Schema.Json);
 const autoArchiveDuration = Schema.Literals([60, 1440, 4320, 10080]);
 
-const replyAttachments = Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(Schema.isMaxLength(10)).annotate({ description: "fileIds returned by tools such as readFile or readSandboxFile" });
+const replyAttachments = Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(Schema.isMaxLength(10)).annotate({ description: "fileIds returned by tools such as file_read or sandbox_readFile" });
 
 /** Resolve the files returned by earlier tool calls within the Discord attachment budget */
 const readReplyFiles = Effect.fnUntraced(function* (messages: readonly ModelMessage[], fileIds: readonly string[]) {
@@ -44,7 +44,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
   return {
   // Guilds and Members:
-    getBotGuilds: effectTool({
+    discord_getBotGuilds: effectTool({
       description: "List guilds the bot belongs to.",
       inputSchema: Schema.Struct({
         query: Schema.optionalKey(Schema.Struct({
@@ -58,7 +58,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    getGuildDetails: effectTool({
+    discord_getGuildDetails: effectTool({
       description: "Get full guild settings and features.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -68,7 +68,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    editGuild: effectTool({
+    discord_editGuild: effectTool({
       description: "Edit guild settings.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -97,12 +97,12 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}`, { reason, body })),
     }),
-    leaveGuild: effectTool({
+    discord_leaveGuild: effectTool({
       description: "Make the bot leave a guild.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
       execute: ({ guildId }) => rest((api) => api.delete(`/users/@me/guilds/${guildId}`)),
     }),
-    listGuildMembers: effectTool({
+    discord_listGuildMembers: effectTool({
       description: "List guild members by user ID page.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -115,7 +115,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    searchGuildMembers: effectTool({
+    discord_searchGuildMembers: effectTool({
       description: "Find guild members by username or nickname prefix.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -128,7 +128,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    getGuildMember: effectTool({
+    discord_getGuildMember: effectTool({
       description: "Get a guild member, including assigned role IDs.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -136,7 +136,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, userId }) => rest((api) => api.get(`/guilds/${guildId}/members/${userId}`)),
     }),
-    getGuildMemberPermissions: effectTool({
+    discord_getGuildMemberPermissions: effectTool({
       description: "Get a member's computed guild permissions.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -144,7 +144,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, userId }) => rest((api) => api.get(`/guilds/${guildId}/permissions/member/${userId}`)),
     }),
-    getGuildRolePermissions: effectTool({
+    discord_getGuildRolePermissions: effectTool({
       description: "Get a role's computed guild permissions.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -152,7 +152,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, roleId }) => rest((api) => api.get(`/guilds/${guildId}/permissions/role/${roleId}`)),
     }),
-    setMemberRoles: effectTool({
+    discord_setMemberRoles: effectTool({
       description: "Replace a guild member's complete list of roles.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -162,7 +162,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, userId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/members/${userId}`, { reason, body })),
     }),
-    removeMemberTimeout: effectTool({
+    discord_removeMemberTimeout: effectTool({
       description: "Remove a guild member's timeout.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -174,7 +174,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, userId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/members/${userId}`, { reason, body })),
     }),
-    kickMember: effectTool({
+    discord_kickMember: effectTool({
       description: "Remove a member from a guild.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -183,7 +183,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, userId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/members/${userId}`, { reason })),
     }),
-    getGuildBans: effectTool({
+    discord_getGuildBans: effectTool({
       description: "List guild bans.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -197,7 +197,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    getGuildBan: effectTool({
+    discord_getGuildBan: effectTool({
       description: "Get a guild ban.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -205,7 +205,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, userId }) => rest((api) => api.get(`/guilds/${guildId}/bans/${userId}`)),
     }),
-    banMember: effectTool({
+    discord_banMember: effectTool({
       description: "Ban a user from a guild.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -217,7 +217,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, userId, reason, body }) => rest((api) => api.put(`/guilds/${guildId}/bans/${userId}`, { reason, body })),
     }),
-    bulkBanMembers: effectTool({
+    discord_bulkBanMembers: effectTool({
       description: "Ban up to 200 users from a guild.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -229,7 +229,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, reason, body }) => rest((api) => api.post(`/guilds/${guildId}/bulk-ban`, { reason, body })),
     }),
-    unbanMember: effectTool({
+    discord_unbanMember: effectTool({
       description: "Remove a user's guild ban.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -238,7 +238,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, userId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/bans/${userId}`, { reason })),
     }),
-    getPruneCount: effectTool({
+    discord_getPruneCount: effectTool({
       description: "Count inactive members a prune would remove.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -251,7 +251,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams({ ...query, include_roles: query?.include_roles?.join(",") }),
       })),
     }),
-    pruneMembers: effectTool({
+    discord_pruneMembers: effectTool({
       description: "Remove inactive guild members.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -265,7 +265,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       // Pass the selected roles and count option to the prune endpoint:
       execute: ({ guildId, reason, body }) => rest((api) => api.post(`/guilds/${guildId}/prune`, { reason, body })),
     }),
-    editGuildIncidentActions: effectTool({
+    discord_editGuildIncidentActions: effectTool({
       description: "Temporarily pause guild invites or DMs. Null resumes them.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -278,12 +278,12 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     }),
 
     // Channels and Threads:
-    getChannelDetails: effectTool({
+    discord_getChannelDetails: effectTool({
       description: "Get full channel settings and permission overwrites.",
       inputSchema: Schema.Struct({ channelId: snowflake }),
       execute: ({ channelId }) => rest((api) => api.get(`/channels/${channelId}`)),
     }),
-    editChannel: effectTool({
+    discord_editChannel: effectTool({
       description: "Edit a channel or thread.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -331,7 +331,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, reason, body }) => rest((api) => api.patch(`/channels/${channelId}`, { reason, body })),
     }),
-    deleteChannel: effectTool({
+    discord_deleteChannel: effectTool({
       description: "Delete a guild channel or close a DM.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -339,7 +339,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, reason }) => rest((api) => api.delete(`/channels/${channelId}`, { reason })),
     }),
-    reorderChannels: effectTool({
+    discord_reorderChannels: effectTool({
       description: "Reorder or move guild channels.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -353,7 +353,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/channels`, { reason, body })),
     }),
-    setChannelPermission: effectTool({
+    discord_setChannelPermission: effectTool({
       description: "Set a channel permission overwrite. Allow and deny are decimal bitsets.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -367,7 +367,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, overwriteId, reason, body }) => rest((api) => api.put(`/channels/${channelId}/permissions/${overwriteId}`, { reason, body })),
     }),
-    deleteChannelPermission: effectTool({
+    discord_deleteChannelPermission: effectTool({
       description: "Delete a channel permission overwrite.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -376,7 +376,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, overwriteId, reason }) => rest((api) => api.delete(`/channels/${channelId}/permissions/${overwriteId}`, { reason })),
     }),
-    getChannelMemberPermissions: effectTool({
+    discord_getChannelMemberPermissions: effectTool({
       description: "Get a member's computed permissions in a channel.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -387,7 +387,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    getChannelRolePermissions: effectTool({
+    discord_getChannelRolePermissions: effectTool({
       description: "Get a role's computed permissions in a channel.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -398,7 +398,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    followAnnouncementChannel: effectTool({
+    discord_followAnnouncementChannel: effectTool({
       description: "Forward announcements to a destination channel.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -407,12 +407,12 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       // Register the destination channel as a follower of the announcement channel:
       execute: ({ channelId, body }) => rest((api) => api.post(`/channels/${channelId}/followers`, { body })),
     }),
-    triggerTyping: effectTool({
+    discord_triggerTyping: effectTool({
       description: "Show the bot's typing indicator in a channel.",
       inputSchema: Schema.Struct({ channelId: snowflake }),
       execute: ({ channelId }) => rest((api) => api.post(`/channels/${channelId}/typing`)),
     }),
-    createPrivateThread: effectTool({
+    discord_createPrivateThread: effectTool({
       description: "Create a private thread in a guild text channel.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -427,7 +427,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, reason, body }) => rest((api) => api.post(`/channels/${channelId}/threads`, { reason, body })),
     }),
-    createForumPost: effectTool({
+    discord_createForumPost: effectTool({
       description: "Create a post in a forum or media channel.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -452,12 +452,12 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         reason,
       })),
     }),
-    getActiveThreads: effectTool({
+    discord_getActiveThreads: effectTool({
       description: "List active guild threads visible to the bot.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/threads/active`)),
     }),
-    getPublicArchivedThreads: effectTool({
+    discord_getPublicArchivedThreads: effectTool({
       description: "List archived public threads in a channel.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -470,7 +470,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    getPrivateArchivedThreads: effectTool({
+    discord_getPrivateArchivedThreads: effectTool({
       description: "List archived private threads in a channel.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -483,7 +483,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    getJoinedArchivedThreads: effectTool({
+    discord_getJoinedArchivedThreads: effectTool({
       description: "List archived private threads the bot joined.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -497,17 +497,17 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    joinThread: effectTool({
+    discord_joinThread: effectTool({
       description: "Join a thread.",
       inputSchema: Schema.Struct({ threadId: snowflake }),
       execute: ({ threadId }) => rest((api) => api.put(`/channels/${threadId}/thread-members/@me`)),
     }),
-    leaveThread: effectTool({
+    discord_leaveThread: effectTool({
       description: "Leave a thread.",
       inputSchema: Schema.Struct({ threadId: snowflake }),
       execute: ({ threadId }) => rest((api) => api.delete(`/channels/${threadId}/thread-members/@me`)),
     }),
-    addThreadMember: effectTool({
+    discord_addThreadMember: effectTool({
       description: "Add a guild member to a thread.",
       inputSchema: Schema.Struct({
         threadId: snowflake,
@@ -515,7 +515,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ threadId, userId }) => rest((api) => api.put(`/channels/${threadId}/thread-members/${userId}`)),
     }),
-    removeThreadMember: effectTool({
+    discord_removeThreadMember: effectTool({
       description: "Remove a member from a thread.",
       inputSchema: Schema.Struct({
         threadId: snowflake,
@@ -523,7 +523,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ threadId, userId }) => rest((api) => api.delete(`/channels/${threadId}/thread-members/${userId}`)),
     }),
-    getThreadMember: effectTool({
+    discord_getThreadMember: effectTool({
       description: "Get a thread member.",
       inputSchema: Schema.Struct({
         threadId: snowflake,
@@ -534,7 +534,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    getThreadMembers: effectTool({
+    discord_getThreadMembers: effectTool({
       description: "List thread members.",
       inputSchema: Schema.Struct({
         threadId: snowflake,
@@ -550,7 +550,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     }),
 
     // Messages and Polls:
-    getMessage: effectTool({
+    discord_getMessage: effectTool({
       description: "Get a message by ID.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -558,7 +558,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, messageId }) => rest((api) => api.get(`/channels/${channelId}/messages/${messageId}`)),
     }),
-    searchGuildMessages: effectTool({
+    discord_searchGuildMessages: effectTool({
       description: "Search indexed messages within the specified guild channels.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -593,7 +593,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    sendRichMessage: effectTool({
+    discord_sendRichMessage: effectTool({
       description: "Send a Discord message with embeds, components, stickers, TTS or files.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -616,7 +616,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         }));
       }),
     }),
-    editRichMessage: effectTool({
+    discord_editRichMessage: effectTool({
       description: "Edit the text, embeds, components or retained attachments of the bot's message.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -637,7 +637,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         body: { ...body, allowed_mentions: { parse: ["users", "roles"] } },
       })),
     }),
-    forwardMessage: effectTool({
+    discord_forwardMessage: effectTool({
       description: "Forward an existing message to another channel.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -650,7 +650,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         body: { message_reference: { type: 1, channel_id: channelId, message_id: messageId, guild_id: guildId }, allowed_mentions: { parse: [] } },
       })),
     }),
-    crosspostMessage: effectTool({
+    discord_crosspostMessage: effectTool({
       description: "Publish an announcement message to following channels.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -658,7 +658,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, messageId }) => rest((api) => api.post(`/channels/${channelId}/messages/${messageId}/crosspost`)),
     }),
-    bulkDeleteMessages: effectTool({
+    discord_bulkDeleteMessages: effectTool({
       description: "Delete 2–100 guild messages less than two weeks old.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -669,7 +669,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, reason, body }) => rest((api) => api.post(`/channels/${channelId}/messages/bulk-delete`, { reason, body })),
     }),
-    unpinMessage: effectTool({
+    discord_unpinMessage: effectTool({
       description: "Unpin a message.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -678,7 +678,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, messageId, reason }) => rest((api) => api.delete(`/channels/${channelId}/messages/pins/${messageId}`, { reason })),
     }),
-    getReactionUsers: effectTool({
+    discord_getReactionUsers: effectTool({
       description: "List users who used an emoji reaction.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -702,7 +702,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         return yield* tryDiscord(() => client.rest.get(Routes.channelMessageReaction(channelId, messageId, reaction), { query }));
       }),
     }),
-    removeReaction: effectTool({
+    discord_removeReaction: effectTool({
       description: "Remove the bot's reaction or a specified user's reaction.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -722,7 +722,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         return {};
       }),
     }),
-    clearEmojiReactions: effectTool({
+    discord_clearEmojiReactions: effectTool({
       description: "Remove all reactions with one emoji from a message.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -738,7 +738,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         return {};
       }),
     }),
-    clearMessageReactions: effectTool({
+    discord_clearMessageReactions: effectTool({
       description: "Remove all reactions from a message.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -746,7 +746,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, messageId }) => rest((api) => api.delete(`/channels/${channelId}/messages/${messageId}/reactions`)),
     }),
-    endPoll: effectTool({
+    discord_endPoll: effectTool({
       description: "End a poll created by the bot.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -754,7 +754,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, messageId }) => rest((api) => api.post(`/channels/${channelId}/polls/${messageId}/expire`)),
     }),
-    getPollVoters: effectTool({
+    discord_getPollVoters: effectTool({
       description: "List voters for a specific poll answer.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -771,7 +771,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     }),
 
     // Roles and Auto Mod:
-    getRole: effectTool({
+    discord_getRole: effectTool({
       description: "Get a guild role and its permissions.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -779,7 +779,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, roleId }) => rest((api) => api.get(`/guilds/${guildId}/roles/${roleId}`)),
     }),
-    editRole: effectTool({
+    discord_editRole: effectTool({
       description: "Edit a guild role.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -801,7 +801,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, roleId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/roles/${roleId}`, { reason, body })),
     }),
-    deleteRole: effectTool({
+    discord_deleteRole: effectTool({
       description: "Delete a guild role.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -810,7 +810,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, roleId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/roles/${roleId}`, { reason })),
     }),
-    reorderRoles: effectTool({
+    discord_reorderRoles: effectTool({
       description: "Reorder guild roles.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -822,17 +822,17 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/roles`, { reason, body })),
     }),
-    getRoleMemberCounts: effectTool({
+    discord_getRoleMemberCounts: effectTool({
       description: "Get member counts by role in a guild.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/roles/member-counts`)),
     }),
-    listAutoModerationRules: effectTool({
+    discord_listAutoModerationRules: effectTool({
       description: "List guild AutoMod rules.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/auto-moderation/rules`)),
     }),
-    getAutoModerationRule: effectTool({
+    discord_getAutoModerationRule: effectTool({
       description: "Get an AutoMod rule.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -840,7 +840,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, ruleId }) => rest((api) => api.get(`/guilds/${guildId}/auto-moderation/rules/${ruleId}`)),
     }),
-    createAutoModerationRule: effectTool({
+    discord_createAutoModerationRule: effectTool({
       description: "Create an AutoMod rule.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -858,7 +858,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, reason, body }) => rest((api) => api.post(`/guilds/${guildId}/auto-moderation/rules`, { reason, body })),
     }),
-    editAutoModerationRule: effectTool({
+    discord_editAutoModerationRule: effectTool({
       description: "Edit an AutoMod rule.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -876,7 +876,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, ruleId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/auto-moderation/rules/${ruleId}`, { reason, body })),
     }),
-    deleteAutoModerationRule: effectTool({
+    discord_deleteAutoModerationRule: effectTool({
       description: "Delete an AutoMod rule.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -887,7 +887,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     }),
 
     // Invites and Webhooks:
-    getInvite: effectTool({
+    discord_getInvite: effectTool({
       description: "Get an invite by code.",
       inputSchema: Schema.Struct({
         code: Schema.String.check(Schema.isMinLength(1), Schema.isPattern(/^[\w-]+$/u)),
@@ -901,17 +901,17 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    getChannelInvites: effectTool({
+    discord_getChannelInvites: effectTool({
       description: "List channel invites.",
       inputSchema: Schema.Struct({ channelId: snowflake }),
       execute: ({ channelId }) => rest((api) => api.get(`/channels/${channelId}/invites`)),
     }),
-    getGuildInvites: effectTool({
+    discord_getGuildInvites: effectTool({
       description: "List guild invites.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/invites`)),
     }),
-    deleteInvite: effectTool({
+    discord_deleteInvite: effectTool({
       description: "Revoke an invite.",
       inputSchema: Schema.Struct({
         code: Schema.String.check(Schema.isMinLength(1), Schema.isPattern(/^[\w-]+$/u)),
@@ -919,7 +919,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ code, reason }) => rest((api) => api.delete(`/invites/${encodeURIComponent(code)}`, { reason })),
     }),
-    getGuildWebhooks: effectTool({
+    discord_getGuildWebhooks: effectTool({
       description: "List guild webhooks.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
       execute: ({ guildId }) => Effect.gen(function* () {
@@ -933,7 +933,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         }));
       }),
     }),
-    getWebhook: effectTool({
+    discord_getWebhook: effectTool({
       description: "Get webhook details.",
       inputSchema: Schema.Struct({ webhookId: snowflake }),
       execute: ({ webhookId }) => Effect.gen(function* () {
@@ -947,7 +947,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         };
       }),
     }),
-    editWebhook: effectTool({
+    discord_editWebhook: effectTool({
       description: "Edit a webhook's name, avatar or channel.",
       inputSchema: Schema.Struct({
         webhookId: snowflake,
@@ -970,7 +970,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         };
       }),
     }),
-    deleteWebhook: effectTool({
+    discord_deleteWebhook: effectTool({
       description: "Delete a webhook.",
       inputSchema: Schema.Struct({
         webhookId: snowflake,
@@ -978,7 +978,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ webhookId, reason }) => rest((api) => api.delete(`/webhooks/${webhookId}`, { reason })),
     }),
-    getWebhookMessage: effectTool({
+    discord_getWebhookMessage: effectTool({
       description: "Get a message sent by a webhook.",
       inputSchema: Schema.Struct({
         webhookId: snowflake,
@@ -992,7 +992,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         return { id: message.id, content: message.content, channelId: message.channelId, createdAt: message.createdAt.toISOString() };
       }),
     }),
-    editWebhookMessage: effectTool({
+    discord_editWebhookMessage: effectTool({
       description: "Edit the text of a webhook message.",
       inputSchema: Schema.Struct({
         webhookId: snowflake,
@@ -1007,7 +1007,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         return { messageId: message.id };
       }),
     }),
-    deleteWebhookMessage: effectTool({
+    discord_deleteWebhookMessage: effectTool({
       description: "Delete a message sent by a webhook.",
       inputSchema: Schema.Struct({
         webhookId: snowflake,
@@ -1023,7 +1023,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     }),
 
     // Expressions and events:
-    getGuildEmoji: effectTool({
+    discord_getGuildEmoji: effectTool({
       description: "Get a custom guild emoji.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1031,7 +1031,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, emojiId }) => rest((api) => api.get(`/guilds/${guildId}/emojis/${emojiId}`)),
     }),
-    editEmoji: effectTool({
+    discord_editEmoji: effectTool({
       description: "Edit a guild emoji's name or allowed roles.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1044,7 +1044,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, emojiId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/emojis/${emojiId}`, { reason, body })),
     }),
-    deleteEmoji: effectTool({
+    discord_deleteEmoji: effectTool({
       description: "Delete a custom guild emoji.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1053,12 +1053,12 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, emojiId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/emojis/${emojiId}`, { reason })),
     }),
-    getApplicationEmojis: effectTool({
+    discord_getApplicationEmojis: effectTool({
       description: "List emojis owned by the application.",
       inputSchema: Schema.Struct({ applicationId: snowflake }),
       execute: ({ applicationId }) => rest((api) => api.get(`/applications/${applicationId}/emojis`)),
     }),
-    getApplicationEmoji: effectTool({
+    discord_getApplicationEmoji: effectTool({
       description: "Get an application emoji.",
       inputSchema: Schema.Struct({
         applicationId: snowflake,
@@ -1066,17 +1066,17 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ applicationId, emojiId }) => rest((api) => api.get(`/applications/${applicationId}/emojis/${emojiId}`)),
     }),
-    getSticker: effectTool({
+    discord_getSticker: effectTool({
       description: "Get a sticker by ID.",
       inputSchema: Schema.Struct({ stickerId: snowflake }),
       execute: ({ stickerId }) => rest((api) => api.get(`/stickers/${stickerId}`)),
     }),
-    getGuildStickers: effectTool({
+    discord_getGuildStickers: effectTool({
       description: "List custom guild stickers.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/stickers`)),
     }),
-    getGuildSticker: effectTool({
+    discord_getGuildSticker: effectTool({
       description: "Get a custom guild sticker.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1084,7 +1084,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, stickerId }) => rest((api) => api.get(`/guilds/${guildId}/stickers/${stickerId}`)),
     }),
-    createSticker: effectTool({
+    discord_createSticker: effectTool({
       description: "Create a guild sticker from a PNG, APNG, GIF or Lottie URL.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1101,7 +1101,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         return { id: sticker.id, name: sticker.name, url: sticker.url };
       }),
     }),
-    editSticker: effectTool({
+    discord_editSticker: effectTool({
       description: "Edit a custom guild sticker.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1115,7 +1115,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, stickerId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/stickers/${stickerId}`, { reason, body })),
     }),
-    deleteSticker: effectTool({
+    discord_deleteSticker: effectTool({
       description: "Delete a custom guild sticker.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1124,7 +1124,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, stickerId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/stickers/${stickerId}`, { reason })),
     }),
-    getGuildEvents: effectTool({
+    discord_getGuildEvents: effectTool({
       description: "List scheduled guild events.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1134,7 +1134,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    getGuildEvent: effectTool({
+    discord_getGuildEvent: effectTool({
       description: "Get a scheduled guild event.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1145,7 +1145,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         query: makeURLSearchParams(query),
       })),
     }),
-    editGuildEvent: effectTool({
+    discord_editGuildEvent: effectTool({
       description: "Edit an event or change its status (1 scheduled, 2 active, 3 completed, 4 canceled).",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1167,7 +1167,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, eventId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/scheduled-events/${eventId}`, { reason, body })),
     }),
-    deleteGuildEvent: effectTool({
+    discord_deleteGuildEvent: effectTool({
       description: "Delete a scheduled guild event.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1176,7 +1176,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ guildId, eventId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/scheduled-events/${eventId}`, { reason })),
     }),
-    getGuildEventSubscribers: effectTool({
+    discord_getGuildEventSubscribers: effectTool({
       description: "List users interested in a scheduled guild event.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -1193,7 +1193,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       })),
     }),
     // Direct messages:
-    openDm: effectTool({
+    discord_openDm: effectTool({
       description: "Open a direct message channel with a user.",
       inputSchema: Schema.Struct({ body: Schema.Struct({ recipient_id: snowflake }) }),
       execute: ({ body }) => rest((api) => api.post("/users/@me/channels", { body })),
@@ -1201,7 +1201,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Guilds:
 
-    getGuildInfo: effectTool({
+    discord_getGuildInfo: effectTool({
       description: "Get a guild summary.",
       inputSchema: Schema.Struct({ guildId: Schema.String }),
       execute: ({ guildId }) => Effect.gen(function* () {
@@ -1219,7 +1219,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    getAuditLog: effectTool({
+    discord_getAuditLog: effectTool({
       description: "List recent guild audit log entries.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -1250,7 +1250,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Channels:
 
-    getChannels: effectTool({
+    discord_getChannels: effectTool({
       description: "List guild channels, optionally filtered by name.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -1278,7 +1278,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    getChannelInfo: effectTool({
+    discord_getChannelInfo: effectTool({
       description: "Get a channel summary.",
       inputSchema: Schema.Struct({ channelId: Schema.String }),
       execute: ({ channelId }) => Effect.gen(function* () {
@@ -1298,7 +1298,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    createChannel: effectTool({
+    discord_createChannel: effectTool({
       description: "Create a guild channel.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -1334,7 +1334,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    renameChannel: effectTool({
+    discord_renameChannel: effectTool({
       description: "Rename a channel.",
       inputSchema: Schema.Struct({ channelId: Schema.String, newName: Schema.String }),
       execute: ({ channelId, newName }) => Effect.gen(function* () {
@@ -1356,7 +1356,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    setChannelTopic: effectTool({
+    discord_setChannelTopic: effectTool({
       description: "Set or clear a channel topic.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -1379,7 +1379,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    createThread: effectTool({
+    discord_createThread: effectTool({
       description: "Create a thread, optionally from a message.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -1411,7 +1411,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Members:
 
-    getMembers: effectTool({
+    discord_getMembers: effectTool({
       description: "Find guild members and their voice and presence information.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -1447,7 +1447,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    getMemberInfo: effectTool({
+    discord_getMemberInfo: effectTool({
       description: "Get a guild member profile and permissions.",
       inputSchema: Schema.Struct({ guildId: Schema.String, userId: Schema.String }),
       execute: ({ guildId, userId }) => Effect.gen(function* () {
@@ -1470,7 +1470,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    getUserInfo: effectTool({
+    discord_getUserInfo: effectTool({
       description: "Get a user profile, optionally with their guild display name.",
       inputSchema: Schema.Struct({
         userId: Schema.String,
@@ -1499,7 +1499,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    renameMember: effectTool({
+    discord_renameMember: effectTool({
       description: "Set or clear a guild nickname.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -1522,7 +1522,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    timeoutMember: effectTool({
+    discord_timeoutMember: effectTool({
       description: "Time out a guild member for up to 28 days.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -1551,7 +1551,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Roles:
 
-    getRoles: effectTool({
+    discord_getRoles: effectTool({
       description: "List the roles of a guild, optionally filtered by name.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -1580,7 +1580,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    createRole: effectTool({
+    discord_createRole: effectTool({
       description: "Create a role in a guild.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -1604,7 +1604,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    addRoleToMember: effectTool({
+    discord_addRoleToMember: effectTool({
       description: "Add a role to a member.",
       inputSchema: Schema.Struct({ guildId: Schema.String, memberId: Schema.String, roleId: Schema.String }),
       execute: ({ guildId, memberId, roleId }) => Effect.gen(function* () {
@@ -1627,7 +1627,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    removeRoleFromMember: effectTool({
+    discord_removeRoleFromMember: effectTool({
       description: "Remove a role from a member.",
       inputSchema: Schema.Struct({ guildId: Schema.String, memberId: Schema.String, roleId: Schema.String }),
       execute: ({ guildId, memberId, roleId }) => Effect.gen(function* () {
@@ -1650,7 +1650,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    changeRolePosition: effectTool({
+    discord_changeRolePosition: effectTool({
       description: "Move a role in the guild hierarchy.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -1680,7 +1680,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Messages:
 
-    getChannelMessages: effectTool({
+    discord_getChannelMessages: effectTool({
       description: "List channel messages, newest first.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -1719,7 +1719,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    sendMessage: effectTool({
+    discord_sendMessage: effectTool({
       description: "Send a channel message with Discord Markdown. Long text is split automatically, preserving links and inline code that fit in one message.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -1768,7 +1768,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    sendEmbed: effectTool({
+    discord_sendEmbed: effectTool({
       description: "Send an embed to a channel or user.",
       inputSchema: Schema.Struct({
         channelId: Schema.optionalKey(Schema.String.annotate({ description: "Target channel ID (provide either channelId or userId)" })),
@@ -1838,7 +1838,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    sendDm: effectTool({
+    discord_sendDm: effectTool({
       description: "Send a direct message with Discord Markdown. Long text is split automatically, preserving links and inline code that fit in one message.",
       inputSchema: Schema.Struct({
         userId: Schema.String,
@@ -1875,7 +1875,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    addReaction: effectTool({
+    discord_addReaction: effectTool({
       description: "React with a Unicode or custom emoji.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -1895,7 +1895,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    createPoll: effectTool({
+    discord_createPoll: effectTool({
       description: "Create a poll in a channel.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -1923,7 +1923,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    sendFile: effectTool({
+    discord_sendFile: effectTool({
       description: "Send a file from a URL, with optional text.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -1956,7 +1956,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    editMessage: effectTool({
+    discord_editMessage: effectTool({
       description: "Edit the bot's own message.",
       inputSchema: Schema.Struct({ channelId: Schema.String, messageId: Schema.String, newContent: Schema.String }),
       execute: ({ channelId, messageId, newContent }) => Effect.gen(function* () {
@@ -1977,7 +1977,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    deleteMessage: effectTool({
+    discord_deleteMessage: effectTool({
       description: "Delete a message.",
       inputSchema: Schema.Struct({ channelId: Schema.String, messageId: Schema.String }),
       execute: ({ channelId, messageId }) => Effect.gen(function* () {
@@ -1998,7 +1998,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    sendReply: effectTool({
+    discord_sendReply: effectTool({
       description: "Reply to a message with Discord Markdown. Long text is split automatically, preserving links and inline code that fit in one message.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -2049,7 +2049,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    getReactions: effectTool({
+    discord_getReactions: effectTool({
       description: "List reactions and up to 100 users per emoji.",
       inputSchema: Schema.Struct({ channelId: Schema.String, messageId: Schema.String }),
       execute: ({ channelId, messageId }) => Effect.gen(function* () {
@@ -2078,7 +2078,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    pinMessage: effectTool({
+    discord_pinMessage: effectTool({
       description: "Pin a message in its channel.",
       inputSchema: Schema.Struct({ channelId: Schema.String, messageId: Schema.String }),
       execute: ({ channelId, messageId }) => Effect.gen(function* () {
@@ -2094,7 +2094,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    getPinnedMessages: effectTool({
+    discord_getPinnedMessages: effectTool({
       description: "Get the pinned messages of a channel.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -2122,7 +2122,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Voice channel management:
 
-    getMemberVoiceState: effectTool({
+    discord_getMemberVoiceState: effectTool({
       description: "Get a member's voice state.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -2131,7 +2131,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       execute: ({ guildId, userId }) => rest((api) => api.get(`/guilds/${guildId}/voice-states/${userId}`)),
     }),
 
-    setVoiceChannelStatus: effectTool({
+    discord_setVoiceChannelStatus: effectTool({
       description: "Set or clear a voice channel status.",
       inputSchema: Schema.Struct({
         channelId: snowflake,
@@ -2141,13 +2141,13 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       execute: ({ channelId, reason, body }) => rest((api) => api.put(`/channels/${channelId}/voice-status`, { reason, body })),
     }),
 
-    getGuildSoundboardSounds: effectTool({
+    discord_getGuildSoundboardSounds: effectTool({
       description: "List guild soundboard sounds.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/soundboard-sounds`)),
     }),
 
-    getGuildSoundboardSound: effectTool({
+    discord_getGuildSoundboardSound: effectTool({
       description: "Get a guild soundboard sound.",
       inputSchema: Schema.Struct({
         guildId: snowflake,
@@ -2156,7 +2156,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       execute: ({ guildId, soundId }) => rest((api) => api.get(`/guilds/${guildId}/soundboard-sounds/${soundId}`)),
     }),
 
-    disconnectMember: effectTool({
+    discord_disconnectMember: effectTool({
       description: "Disconnect a member from voice.",
       inputSchema: Schema.Struct({ guildId: Schema.String, memberId: Schema.String }),
       execute: ({ guildId, memberId }) => Effect.gen(function* () {
@@ -2174,7 +2174,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    muteMember: effectTool({
+    discord_muteMember: effectTool({
       description: "Server-mute a member in voice.",
       inputSchema: Schema.Struct({ guildId: Schema.String, memberId: Schema.String }),
       execute: ({ guildId, memberId }) => Effect.gen(function* () {
@@ -2192,7 +2192,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    unmuteMember: effectTool({
+    discord_unmuteMember: effectTool({
       description: "Remove a server mute.",
       inputSchema: Schema.Struct({ guildId: Schema.String, memberId: Schema.String }),
       execute: ({ guildId, memberId }) => Effect.gen(function* () {
@@ -2210,7 +2210,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    undeafenMember: effectTool({
+    discord_undeafenMember: effectTool({
       description: "Remove a server deafen.",
       inputSchema: Schema.Struct({ guildId: Schema.String, memberId: Schema.String }),
       execute: ({ guildId, memberId }) => Effect.gen(function* () {
@@ -2228,7 +2228,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    startVoiceActivity: effectTool({
+    discord_startVoiceActivity: effectTool({
       description: "Create a voice invite for an embedded activity.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -2279,7 +2279,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    moveAllMembers: effectTool({
+    discord_moveAllMembers: effectTool({
       description: "Move all members between voice channels.",
       inputSchema: Schema.Struct({ guildId: Schema.String, fromChannelId: Schema.String, toChannelId: Schema.String }),
       execute: ({ guildId, fromChannelId, toChannelId }) => Effect.gen(function* () {
@@ -2312,7 +2312,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Invites and webhooks:
 
-    createInvite: effectTool({
+    discord_createInvite: effectTool({
       description: "Create an invite link for a channel.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -2341,7 +2341,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    getWebhooks: effectTool({
+    discord_getWebhooks: effectTool({
       description: "List the webhooks of a channel.",
       inputSchema: Schema.Struct({ channelId: Schema.String }),
       execute: ({ channelId }) => Effect.gen(function* () {
@@ -2362,7 +2362,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    createWebhook: effectTool({
+    discord_createWebhook: effectTool({
       description: "Create a channel webhook.",
       inputSchema: Schema.Struct({
         channelId: Schema.String,
@@ -2396,7 +2396,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    sendWebhookMessage: effectTool({
+    discord_sendWebhookMessage: effectTool({
       description: "Send a message through a Discord webhook.",
       inputSchema: Schema.Struct({
         webhookId: Schema.optionalKey(snowflake),
@@ -2431,7 +2431,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Emojis:
 
-    getGuildEmojis: effectTool({
+    discord_getGuildEmojis: effectTool({
       description: "List custom guild emojis.",
       inputSchema: Schema.Struct({ guildId: Schema.String }),
       execute: ({ guildId }) => Effect.gen(function* () {
@@ -2450,7 +2450,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
     }),
 
-    createEmoji: effectTool({
+    discord_createEmoji: effectTool({
       description: "Create a custom guild emoji from an image URL.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -2474,7 +2474,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Events:
 
-    createGuildEvent: effectTool({
+    discord_createGuildEvent: effectTool({
       description: "Schedule a voice, stage or external event.",
       inputSchema: Schema.Struct({
         guildId: Schema.String,
@@ -2540,7 +2540,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
 
     // Bot presence:
 
-    setBotPresence: effectTool({
+    discord_setBotPresence: effectTool({
       description: "Set the bot's status or activity.",
       inputSchema: Schema.Struct({
         status: Schema.optionalKey(Schema.Literals(["online", "idle", "dnd", "invisible"]).annotate({ description: "Presence status" })),
@@ -2605,64 +2605,64 @@ export type DiscordTools = Effect.Success<ReturnType<typeof makeDiscordTools>>;
 export type DiscordToolName = keyof DiscordTools;
 
 export const discordReadTools: ReadonlySet<DiscordToolName> = new Set<DiscordToolName>([
-  "getActiveThreads",
-  "getApplicationEmoji",
-  "getApplicationEmojis",
-  "getAuditLog",
-  "getAutoModerationRule",
-  "getBotGuilds",
-  "getChannelDetails",
-  "getChannelInfo",
-  "getChannelInvites",
-  "getChannelMemberPermissions",
-  "getChannelMessages",
-  "getChannelRolePermissions",
-  "getChannels",
-  "getGuildBan",
-  "getGuildBans",
-  "getGuildDetails",
-  "getGuildEmoji",
-  "getGuildEmojis",
-  "getGuildEvent",
-  "getGuildEvents",
-  "getGuildEventSubscribers",
-  "getGuildInfo",
-  "getGuildInvites",
-  "getGuildMember",
-  "getGuildMemberPermissions",
-  "getGuildRolePermissions",
-  "getGuildSoundboardSound",
-  "getGuildSoundboardSounds",
-  "getGuildSticker",
-  "getGuildStickers",
-  "getGuildWebhooks",
-  "getInvite",
-  "getJoinedArchivedThreads",
-  "getMemberInfo",
-  "getMembers",
-  "getMemberVoiceState",
-  "getMessage",
-  "getPinnedMessages",
-  "getPollVoters",
-  "getPrivateArchivedThreads",
-  "getPruneCount",
-  "getPublicArchivedThreads",
-  "getReactions",
-  "getReactionUsers",
-  "getRole",
-  "getRoleMemberCounts",
-  "getRoles",
-  "getSticker",
-  "getThreadMember",
-  "getThreadMembers",
-  "getUserInfo",
-  "getWebhook",
-  "getWebhookMessage",
-  "getWebhooks",
-  "listAutoModerationRules",
-  "listGuildMembers",
-  "searchGuildMembers",
-  "searchGuildMessages",
+  "discord_getActiveThreads",
+  "discord_getApplicationEmoji",
+  "discord_getApplicationEmojis",
+  "discord_getAuditLog",
+  "discord_getAutoModerationRule",
+  "discord_getBotGuilds",
+  "discord_getChannelDetails",
+  "discord_getChannelInfo",
+  "discord_getChannelInvites",
+  "discord_getChannelMemberPermissions",
+  "discord_getChannelMessages",
+  "discord_getChannelRolePermissions",
+  "discord_getChannels",
+  "discord_getGuildBan",
+  "discord_getGuildBans",
+  "discord_getGuildDetails",
+  "discord_getGuildEmoji",
+  "discord_getGuildEmojis",
+  "discord_getGuildEvent",
+  "discord_getGuildEvents",
+  "discord_getGuildEventSubscribers",
+  "discord_getGuildInfo",
+  "discord_getGuildInvites",
+  "discord_getGuildMember",
+  "discord_getGuildMemberPermissions",
+  "discord_getGuildRolePermissions",
+  "discord_getGuildSoundboardSound",
+  "discord_getGuildSoundboardSounds",
+  "discord_getGuildSticker",
+  "discord_getGuildStickers",
+  "discord_getGuildWebhooks",
+  "discord_getInvite",
+  "discord_getJoinedArchivedThreads",
+  "discord_getMemberInfo",
+  "discord_getMembers",
+  "discord_getMemberVoiceState",
+  "discord_getMessage",
+  "discord_getPinnedMessages",
+  "discord_getPollVoters",
+  "discord_getPrivateArchivedThreads",
+  "discord_getPruneCount",
+  "discord_getPublicArchivedThreads",
+  "discord_getReactions",
+  "discord_getReactionUsers",
+  "discord_getRole",
+  "discord_getRoleMemberCounts",
+  "discord_getRoles",
+  "discord_getSticker",
+  "discord_getThreadMember",
+  "discord_getThreadMembers",
+  "discord_getUserInfo",
+  "discord_getWebhook",
+  "discord_getWebhookMessage",
+  "discord_getWebhooks",
+  "discord_listAutoModerationRules",
+  "discord_listGuildMembers",
+  "discord_searchGuildMembers",
+  "discord_searchGuildMessages",
 ]);
 
 export const getDiscordToolInputSchema = (tools: DiscordTools, name: DiscordToolName): Schema.Struct<Schema.Struct.Fields> => {

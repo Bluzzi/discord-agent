@@ -13,7 +13,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
   const octokit = yield* Github;
 
   return {
-    github_get_repo_info: effectTool({
+    github_getRepoInfo: effectTool({
       description: "Get public GitHub repository metadata, including its default branch, license and open issue count.",
       inputSchema: Schema.Struct({ owner, repo }),
       execute: ({ owner, repo }) => Effect.gen(function* () {
@@ -23,7 +23,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         return { full_name, description, default_branch, language, stargazers_count, topics, license: license?.spdx_id, pushed_at, open_issues_count };
       }),
     }),
-    github_get_repo_tree: effectTool({
+    github_getRepoTree: effectTool({
       description: "List file paths and sizes from a recursive GitHub tree. Use a branch, tag or full SHA, and optionally narrow by directory or pattern. A truncated result is incomplete.",
       inputSchema: Schema.Struct({
         owner,
@@ -43,7 +43,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         return { sha: data.sha, truncated: data.truncated, files };
       }),
     }),
-    github_read_file: effectTool({
+    github_readFile: effectTool({
       description: "Read a public GitHub text file with numbered lines. Without end_line, returns up to 300 lines from start_line (default 1).",
       inputSchema: Schema.Struct({
         owner,
@@ -77,7 +77,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         };
       }),
     }),
-    github_search_code: effectTool({
+    github_searchCode: effectTool({
       description: "Search code in a public GitHub repository's default branch and return matching excerpts. This GitHub endpoint requires authentication.",
       inputSchema: Schema.Struct({
         owner,
@@ -97,7 +97,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
           .map(({ path, html_url, text_matches }) => ({ path, html_url, text_matches }));
       }),
     }),
-    github_search_issues: effectTool({
+    github_searchIssues: effectTool({
       description: "Find issues, pull requests or GitHub Discussions in a public repository. Use type discussion to search GitHub Discussions with authentication.",
       inputSchema: Schema.Struct({
         owner,
@@ -155,7 +155,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
           }));
       }),
     }),
-    github_get_issue_or_pr: effectTool({
+    github_getIssueOrPr: effectTool({
       description: "Read a public GitHub issue or pull request with comments and optional PR file summaries. The authenticated discussion mode includes the first 50 comments and first 10 replies per comment, with pagination indicators.",
       inputSchema: Schema.Struct({
         owner,

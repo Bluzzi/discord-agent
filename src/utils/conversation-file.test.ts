@@ -7,7 +7,7 @@ const file = { data: Buffer.from("hello"), filename: "hello.txt", mediaType: "te
 // Build the tool result shape that the AI SDK passes to later tool calls:
 const toolResult = (toolCallId: string, value: Extract<Extract<ModelMessage, { role: "tool" }>["content"][number], { type: "tool-result" }>["output"]): ModelMessage => ({
   role: "tool",
-  content: [{ type: "tool-result", toolCallId, toolName: "readFile", output: value }],
+  content: [{ type: "tool-result", toolCallId, toolName: "file_read", output: value }],
 });
 
 describe("conversation files", () => {

@@ -14,7 +14,7 @@ export const makeDiscordMetricTools = Effect.fn("makeDiscordMetricTools")(functi
   const postgres = yield* Postgres;
 
   return {
-    getMembersVoiceMinutesPerDay: effectTool({
+    discord_getMembersVoiceMinutesPerDay: effectTool({
       description: "Get recorded voice minutes by member and day in the guild timezone. Defaults to 30 days ago through today.",
       inputSchema: Schema.Struct({
         dateRange: Schema.Struct({

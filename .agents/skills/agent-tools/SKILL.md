@@ -1,11 +1,20 @@
 ---
 name: agent-tools
-description: MUST be loaded before adding or changing AI SDK tools in src/tools or wiring them into streamText. Covers tool builders, Effect executors, explicit inputs and outputs, run-scoped state, and the conversion to AI SDK tools.
+description: MUST be loaded before adding, renaming or changing AI SDK tools in src/tools or wiring them into streamText. Covers tool naming, tool builders, Effect executors, explicit inputs and outputs, run-scoped state, and the conversion to AI SDK tools.
 ---
 
 # Agent tools
 
 Each tool group in `src/tools` exports a builder that returns a record of `effectTool({ description, inputSchema, execute })` definitions for one reply. Executors are Effects: [`toAiTools`](../../../src/utils/ai-tool.ts) converts the record into AI SDK tools that run in the reply's fiber context, so services, log annotations, spans and interruption follow the tool, and a tool failure reaches the model as its error message.
+
+## Naming
+
+The AI SDK and the model APIs accept only a flat list of tools, with no group or group description. The name prefix tells the model which group a tool belongs to.
+
+- Name each tool `<group>_<action>`: a lowercase group prefix, an underscore, then the action in camelCase, such as `discord_sendReply`, `sandbox_runCommand` or `web_fetch`.
+- Use one prefix per integration or domain: `discord`, `file`, `sandbox`, `github` and `web`. Keep a prefix when a group spans several modules, such as `discord-metric.ts` and `discord-approval.ts`. Add a new prefix only for a new domain.
+- Do not repeat the group in the action: `sandbox_readFile`, not `sandbox_readSandboxFile`.
+- Update every reference when renaming a tool: prompts, other tools' descriptions, permission rules, tests, skills and synthetic tool calls such as `discord_getReplyContext`.
 
 ## Patterns
 
@@ -22,7 +31,7 @@ export const makeExampleTools = Effect.fn("makeExampleTools")(function* ({ guild
   const postgres = yield* Postgres;
 
   return {
-    getExample: effectTool({
+    example_getByName: effectTool({
       description: "Get the example of the current guild.",
       inputSchema: Schema.Struct({ name: Schema.String.annotate({ description: "Example name" }) }),
       execute: ({ name }) => tryPostgres(() => postgres.select().from(tableExample).where(and(eq(tableExample.guildId, guildId), eq(tableExample.name, name)))),

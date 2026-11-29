@@ -29,8 +29,8 @@ export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments
   const OPENROUTER_MODEL = yield* env.OPENROUTER_MODEL;
 
   return {
-    readFile: effectTool({
-      description: "Download an attachment by ID from getReplyContext. Returns a fileId for tools that take files, and readable content when supported. Max 10 MiB.",
+    file_read: effectTool({
+      description: "Download an attachment by ID from discord_getReplyContext. Returns a fileId for tools that take files, and readable content when supported. Max 10 MiB.",
       inputSchema: Schema.Struct({ attachmentId: Schema.String.check(Schema.isMinLength(1)) }),
       execute: ({ attachmentId }) => Effect.gen(function* () {
         // Resolve the attachment ID against the conversation sent to the model:

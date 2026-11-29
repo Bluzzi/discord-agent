@@ -21,7 +21,7 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
   ), { concurrency: "unbounded", discard: true }));
 
   return {
-    createSandbox: effectTool({
+    sandbox_create: effectTool({
       description: "Create an isolated Linux VM for this reply. Create it once and pass the returned sandboxId to later tools. It is destroyed after the reply.",
       inputSchema: Schema.Struct({}),
       execute: () => Effect.gen(function* () {
@@ -31,7 +31,7 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
         return { sandboxId: sandbox.id };
       }),
     }),
-    runSandboxCommand: effectTool({
+    sandbox_runCommand: effectTool({
       description: "Run a shell command in the sandbox VM for up to 60 seconds.",
       inputSchema: Schema.Struct({ sandboxId, command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16000)) }),
       execute: ({ sandboxId, command }) => Effect.gen(function* () {
@@ -39,8 +39,8 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
         return yield* tryRailway(() => sandbox.execHttp(command, { timeoutSec: 60 }), "75 seconds");
       }),
     }),
-    uploadSandboxAttachment: effectTool({
-      description: "Copy a file into the sandbox VM using a fileId returned by another tool, such as readFile.",
+    sandbox_uploadAttachment: effectTool({
+      description: "Copy a file into the sandbox VM using a fileId returned by another tool, such as file_read.",
       inputSchema: Schema.Struct({ sandboxId, path, fileId: Schema.String.check(Schema.isMinLength(1)) }),
       execute: ({ sandboxId, fileId, path }, { messages }) => Effect.gen(function* () {
         // Recover the original bytes from an earlier tool result in this conversation:
@@ -53,7 +53,7 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
         return { path };
       }),
     }),
-    writeSandboxFile: effectTool({
+    sandbox_writeFile: effectTool({
       description: "Write text to an absolute path in the sandbox VM.",
       inputSchema: Schema.Struct({ sandboxId, path, content: Schema.String.check(Schema.isMaxLength(64000)) }),
       execute: ({ sandboxId, path, content }) => Effect.gen(function* () {
@@ -62,8 +62,8 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
         return { path };
       }),
     }),
-    readSandboxFile: effectTool({
-      description: "Read a file from the sandbox VM. Returns a fileId to attach it with sendReply or sendMessage. Max 10 MiB.",
+    sandbox_readFile: effectTool({
+      description: "Read a file from the sandbox VM. Returns a fileId to attach it with discord_sendReply or discord_sendMessage. Max 10 MiB.",
       inputSchema: Schema.Struct({
         sandboxId,
         path,
