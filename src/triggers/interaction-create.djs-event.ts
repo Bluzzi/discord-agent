@@ -3,7 +3,6 @@ import type { GuildMember, SendableChannels } from "discord.js";
 import { tryDiscord } from "#/integrations/discord.client";
 import { executeApprovedDiscordAction, validateDiscordApprovalAction } from "#/integrations/discord.helper-permissions";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
-import { makeRailwaySession } from "#/integrations/railway.helper";
 import { tableWaitingApproval } from "#/tables/waiting-approval.table";
 import { makeDiscordTools } from "#/tools/discord";
 import { trigger } from "#/utils/trigger";
@@ -26,7 +25,7 @@ export const requestDiscordApproval = Effect.fn("requestDiscordApproval")(functi
 ) {
   // Validate all proposed actions before presenting them:
   const postgres = yield* Postgres;
-  const tools = yield* makeDiscordTools({ railway: yield* makeRailwaySession() });
+  const tools = yield* makeDiscordTools();
   const actions = yield* Effect.forEach(proposedActions, ({ toolName, input }) => Effect.gen(function* () {
     const validatedInput = yield* validateDiscordApprovalAction(tools, toolName, input, requester);
     return { toolName, input: validatedInput };
@@ -130,7 +129,7 @@ export const interactionCreateTrigger = trigger.discordEvent({
     const member = yield* tryDiscord(() => guild.members.fetch({ user: user.id, force: true })).pipe(
       interruptPlan("Plan interrompu · Impossible de vérifier le membre demandeur."),
     );
-    const tools = yield* makeDiscordTools({ railway: yield* makeRailwaySession() });
+    const tools = yield* makeDiscordTools();
     let completed = 0;
     for (const { toolName, input } of approval.actions) {
       yield* executeApprovedDiscordAction(tools, toolName, input, member, `${approval.id}-${String(completed)}`).pipe(

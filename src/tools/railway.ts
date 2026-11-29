@@ -1,61 +1,82 @@
-import type { RailwaySession } from "#/integrations/railway.helper";
-import { RailwayError, tryRailway } from "#/integrations/railway.client";
-import { railwayFileSchema } from "#/integrations/railway.helper";
+import { Railway, RailwayError, tryRailway } from "#/integrations/railway.client";
 import { effectTool } from "#/utils/ai-tool";
-import { Effect, Schema, Struct } from "effect";
+import { conversationFilePart, findConversationFile } from "#/utils/conversation-file";
+import { Effect, Schema } from "effect";
 
-const sandboxInput = Schema.Struct(Struct.pick(railwayFileSchema.fields, ["sandboxId"]));
-const fileInput = Schema.Struct(Struct.pick(railwayFileSchema.fields, ["sandboxId", "path"]));
+const maxFileBytes = 10 * 1024 * 1024;
+const sandboxId = Schema.String.check(Schema.isMinLength(1));
+const path = Schema.String.check(Schema.isStartingWith("/"), Schema.isMaxLength(1024));
 
-export const makeRailwayTools = ({ railway }: { railway: RailwaySession }) => {
+export const makeRailwayTools = Effect.fn("makeRailwayTools")(function* () {
+  const railway = yield* Railway;
+  const createdSandboxIds = new Set<string>();
+
+  // Accept only a sandbox ID returned by a successful tool call in this reply:
+  const connect = (id: string) => createdSandboxIds.has(id) ? railway.connect(id) : Effect.fail(new RailwayError({ cause: new Error("Sandbox ID not created in this conversation") }));
+
+  // Destroy the sandboxes once the reply is sent, has failed or was interrupted:
+  yield* Effect.addFinalizer(() => Effect.forEach(createdSandboxIds, (id) => connect(id).pipe(
+    Effect.flatMap((sandbox) => tryRailway(() => sandbox.destroy())),
+    Effect.catch((error) => Effect.logWarning(`Railway sandbox ${id} not destroyed:`, error)),
+  ), { concurrency: "unbounded", discard: true }));
+
   return {
     createRailwaySandbox: effectTool({
-      description: "Create an isolated Linux VM. Create it once and pass the returned sandboxId to later tools. It expires after 5 minutes of inactivity.",
+      description: "Create an isolated Linux VM for this reply. Create it once and pass the returned sandboxId to later tools. It is destroyed after the reply.",
       inputSchema: Schema.Struct({}),
       execute: () => Effect.gen(function* () {
         // Create the VM and return its ID for subsequent calls:
         const sandbox = yield* railway.create;
+        createdSandboxIds.add(sandbox.id);
         return { sandboxId: sandbox.id };
       }),
     }),
     runRailwayCommand: effectTool({
       description: "Run a shell command in the Railway VM for up to 60 seconds.",
-      inputSchema: Schema.Struct({ ...sandboxInput.fields, command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16000)) }),
+      inputSchema: Schema.Struct({ sandboxId, command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16000)) }),
       execute: ({ sandboxId, command }) => Effect.gen(function* () {
-        const sandbox = yield* railway.connect(sandboxId);
+        const sandbox = yield* connect(sandboxId);
         return yield* tryRailway(() => sandbox.execHttp(command, { timeoutSec: 60 }), "75 seconds");
       }),
     }),
     uploadRailwayAttachment: effectTool({
-      description: "Copy a file into the Railway VM using the fileId returned by readFile.",
-      inputSchema: Schema.Struct({ ...fileInput.fields, fileId: Schema.String.check(Schema.isMinLength(1)) }),
+      description: "Copy a file into the Railway VM using a fileId returned by another tool, such as readFile.",
+      inputSchema: Schema.Struct({ sandboxId, path, fileId: Schema.String.check(Schema.isMinLength(1)) }),
       execute: ({ sandboxId, fileId, path }, { messages }) => Effect.gen(function* () {
-        // Recover the original bytes from the readFile result in this conversation:
-        const result = messages.flatMap((message) => message.role === "tool" ? message.content : [])
-          .find((part) => part.type === "tool-result" && part.toolName === "readFile" && part.toolCallId === fileId);
-        const metadata = result?.type === "tool-result" && result.output.type === "content" ? result.output.value[0] : undefined;
-        const data = metadata?.providerOptions?.readFile?.data;
-        if (typeof data !== "string") return yield* new RailwayError({ cause: new Error("File ID not returned by readFile in this conversation") });
+        // Recover the original bytes from an earlier tool result in this conversation:
+        const file = findConversationFile(messages, fileId);
+        if (file === undefined) return yield* new RailwayError({ cause: new Error("File ID not returned by a tool in this conversation") });
 
         // Write the file directly to the VM:
-        const sandbox = yield* railway.connect(sandboxId);
-        yield* tryRailway(() => sandbox.files.write(path, Buffer.from(data, "base64")));
+        const sandbox = yield* connect(sandboxId);
+        yield* tryRailway(() => sandbox.files.write(path, file.data));
         return { path };
       }),
     }),
     writeRailwayFile: effectTool({
       description: "Write text to an absolute path in the Railway VM.",
-      inputSchema: Schema.Struct({ ...fileInput.fields, content: Schema.String.check(Schema.isMaxLength(64000)) }),
+      inputSchema: Schema.Struct({ sandboxId, path, content: Schema.String.check(Schema.isMaxLength(64000)) }),
       execute: ({ sandboxId, path, content }) => Effect.gen(function* () {
-        const sandbox = yield* railway.connect(sandboxId);
+        const sandbox = yield* connect(sandboxId);
         yield* tryRailway(() => sandbox.files.write(path, content));
         return { path };
       }),
     }),
-    destroyRailwaySandbox: effectTool({
-      description: "Destroy the Railway VM when it is no longer needed. Leave it running if sendReply or sendMessage needs to attach its files.",
-      inputSchema: sandboxInput,
-      execute: ({ sandboxId }) => railway.destroy(sandboxId).pipe(Effect.as({ status: "destroyed" })),
+    readRailwayFile: effectTool({
+      description: "Read a file from the Railway VM. Returns a fileId to attach it with sendReply or sendMessage. Max 10 MiB.",
+      inputSchema: Schema.Struct({
+        sandboxId,
+        path,
+        name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u)).annotate({ description: "Attachment filename" }),
+      }),
+      execute: ({ sandboxId, path, name }) => Effect.gen(function* () {
+        // Read one byte past the limit to detect oversized files:
+        const sandbox = yield* connect(sandboxId);
+        const bytes = yield* tryRailway(() => sandbox.files.read(path, { format: "bytes", length: maxFileBytes + 1 }));
+        if (bytes.length > maxFileBytes) return yield* new RailwayError({ cause: new Error("File exceeds 10 MiB") });
+        return { data: Buffer.from(bytes), filename: name, mediaType: "application/octet-stream" };
+      }),
+      toModelOutput: ({ toolCallId, output }) => ({ type: "content", value: [conversationFilePart(toolCallId, output)] }),
     }),
   };
-};
+});

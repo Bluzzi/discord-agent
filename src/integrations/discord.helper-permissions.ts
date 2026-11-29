@@ -1,5 +1,4 @@
 import type { DiscordError } from "#/integrations/discord.client";
-import type { RailwaySession } from "#/integrations/railway.helper";
 import type { DiscordToolName as ToolName, DiscordTools } from "#/tools/discord";
 import type { RequestApproval } from "#/tools/discord-approval";
 import type { AnyEffectTool } from "#/utils/ai-tool";
@@ -508,13 +507,12 @@ export const executeApprovedDiscordAction = Effect.fn("executeApprovedDiscordAct
   yield* definition.execute(args, { toolCallId, messages: [], context: undefined });
 });
 
-export const makeDiscordToolsForMessage = Effect.fn("makeDiscordToolsForMessage")(function* <E, R>({ message, railway, requestApproval }: {
+export const makeDiscordToolsForMessage = Effect.fn("makeDiscordToolsForMessage")(function* <E, R>({ message, requestApproval }: {
   message: Message<true>;
-  railway: RailwaySession;
   requestApproval: RequestApproval<E, R>;
 }) {
   // Resolve visible channels for the initial tool selection:
-  const tools = yield* makeDiscordTools({ railway });
+  const tools = yield* makeDiscordTools();
   const member = message.member;
   const visibleChannels = member?.guild.channels.cache.map((target) => ({
     target,
@@ -528,7 +526,7 @@ export const makeDiscordToolsForMessage = Effect.fn("makeDiscordToolsForMessage"
       ...definition,
       inputSchema: getDiscordReplyToolInputSchema(tools, name),
       execute: (input, options) => Effect.gen(function* () {
-        // Restrict replies and Railway attachments to the originating conversation:
+        // Restrict replies and attachments to the originating conversation:
         const args = yield* parseToolArguments(input);
         if (name === "sendReply" && (args.channelId !== message.channelId || args.messageId !== message.id)) return yield* denied();
         if (name === "sendMessage" && args.attachments !== undefined && args.channelId !== message.channelId) return yield* denied();

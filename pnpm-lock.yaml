@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@ai-sdk/openai':
-        specifier: ^4.0.113
-        version: 4.0.113(zod@4.6.7)
       '@effect/platform-node':
         specifier: 4.1.6
         version: 4.1.6(effect@4.1.6)(redis@6.4.0(@node-rs/xxhash@1.7.8))
@@ -107,12 +104,6 @@ packages:
 
   '@ai-sdk/gateway@4.0.141':
     resolution: {integrity: sha512-WWJgwE6+FPSp2y2wPmsaGYjoNqhsMI0PP8bfRcfuB70dPCCdEBDuH8yFXWxaqpv0C9jJ1UZJ5lYjXmt+ChVGmQ==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
-  '@ai-sdk/openai@4.0.113':
-    resolution: {integrity: sha512-K/vecxo7Q3RB+pKTGcX/AyDgEsWzCRLdaj3d6dK3zprgRotqlIE1KYJSFelAL6ZCFNQvEPgLgFEQHT4Axr4YOQ==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -3593,12 +3584,6 @@ snapshots:
       '@ai-sdk/provider': 4.0.37
       '@ai-sdk/provider-utils': 5.0.78(zod@4.6.7)
       '@vercel/oidc': 3.2.0
-      zod: 4.6.7
-
-  '@ai-sdk/openai@4.0.113(zod@4.6.7)':
-    dependencies:
-      '@ai-sdk/provider': 4.0.37
-      '@ai-sdk/provider-utils': 5.0.78(zod@4.6.7)
       zod: 4.6.7
 
   '@ai-sdk/provider-utils@5.0.78(zod@4.6.7)':

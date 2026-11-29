@@ -11,7 +11,6 @@ import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { Railway } from "#/integrations/railway.client";
-import { makeRailwaySession } from "#/integrations/railway.helper";
 import { reportError } from "#/tables/error-reporting.helper";
 import { tableModelUsage } from "#/tables/model-usage.table";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
@@ -75,7 +74,7 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
 
   const messages = [message];
   if (canReadHistory) messages.push(...previousMessages.values());
-  messages.toSorted((a, b) => a.createdTimestamp - b.createdTimestamp);
+  messages.sort((a, b) => a.createdTimestamp - b.createdTimestamp);
 
   // Prepare the channel and target references for the AI context:
   const faleToolCallID = randomUUID();
@@ -114,13 +113,12 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
 
   // Select the tools available for this conversation:
   const requester = message.member;
-  const railway = yield* makeRailwaySession();
   const requestApproval = (actions: DiscordApprovalAction[], summary: string) => requestDiscordApproval(message.channel, requester, actions, summary);
   const tools = yield* toAiTools({
-    ...yield* makeDiscordToolsForMessage({ message, railway, requestApproval }),
+    ...yield* makeDiscordToolsForMessage({ message, requestApproval }),
     ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
     ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments) }),
-    ...((yield* Railway).isConfigured ? makeRailwayTools({ railway }) : {}),
+    ...((yield* Railway).isConfigured ? yield* makeRailwayTools() : {}),
     ...yield* makeGithubTools(),
     ...yield* makeWebTools(),
   });

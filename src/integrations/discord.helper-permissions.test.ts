@@ -2,8 +2,6 @@ import type { GuildMember } from "discord.js";
 import { assert, describe, it } from "@effect/vitest";
 import { DiscordClient } from "#/integrations/discord.client";
 import { validateDiscordApprovalAction } from "#/integrations/discord.helper-permissions";
-import { Railway } from "#/integrations/railway.client";
-import { makeRailwaySession } from "#/integrations/railway.helper";
 import { makeDiscordTools } from "#/tools/discord";
 import { Client, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import { Effect, Layer } from "effect";
@@ -32,14 +30,11 @@ const makeMember = ({ id = "42", highestPosition = 10, permissions = PermissionF
   roles: { highest: makeRole("2000", highestPosition) },
 }) as unknown as GuildMember;
 
-// Provide a client without connecting to Discord and a Railway service that is never reached:
-const testLayer = Layer.mergeAll(
-  Layer.succeed(DiscordClient, new Client({ intents: [] })),
-  Layer.succeed(Railway, Railway.of({ isConfigured: false, create: Effect.die("unused"), connect: () => Effect.die("unused") })),
-);
+// Provide a client without connecting to Discord:
+const testLayer = Layer.succeed(DiscordClient, new Client({ intents: [] }));
 
 const validate = (name: string, input: unknown, member: GuildMember) => Effect.gen(function* () {
-  const tools = yield* makeDiscordTools({ railway: yield* makeRailwaySession() });
+  const tools = yield* makeDiscordTools();
   return yield* validateDiscordApprovalAction(tools, name, input, member);
 });
 

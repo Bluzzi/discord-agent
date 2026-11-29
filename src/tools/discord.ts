@@ -1,9 +1,9 @@
-import type { RailwaySession } from "#/integrations/railway.helper";
+import type { ModelMessage } from "ai";
 import type { ActivitiesOptions, APIActionRowComponent, APIButtonComponent, APIButtonComponentWithURL, GuildVoiceChannelResolvable, REST } from "discord.js";
 import { DiscordClient, tryDiscord } from "#/integrations/discord.client";
 import { sanitizeDiscordMessage, splitDiscordMessage } from "#/integrations/discord.helper";
-import { railwayFileSchema } from "#/integrations/railway.helper";
 import { effectTool } from "#/utils/ai-tool";
+import { findConversationFile } from "#/utils/conversation-file";
 import { httpUrl, isoDateTime, url } from "#/utils/schema";
 import dedent from "dedent";
 import { ActivityType, AuditLogEvent, ButtonStyle, ChannelType, ComponentType, GuildScheduledEventEntityType, GuildScheduledEventPrivacyLevel, InviteTargetType, makeURLSearchParams, MessageFlags, MessagePayload, parseEmoji, Routes, ThreadAutoArchiveDuration, WebhookClient } from "discord.js";
@@ -17,7 +17,23 @@ const imageData = Schema.String.check(Schema.isPattern(/^data:image\/[a-z0-9.+-]
 const jsonObject = Schema.Record(Schema.String, Schema.Json);
 const autoArchiveDuration = Schema.Literals([60, 1440, 4320, 10080]);
 
-export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* ({ railway }: { railway: RailwaySession }) {
+const replyAttachments = Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(Schema.isMaxLength(10)).annotate({ description: "fileIds returned by tools such as readFile or readRailwayFile" });
+
+/** Resolve the files returned by earlier tool calls within the Discord attachment budget */
+const readReplyFiles = Effect.fnUntraced(function* (messages: readonly ModelMessage[], fileIds: readonly string[]) {
+  const files: { attachment: Buffer; name: string }[] = [];
+  let totalBytes = 0;
+  for (const fileId of fileIds) {
+    const file = findConversationFile(messages, fileId);
+    if (file === undefined) return yield* new DiscordToolError({ message: `File ID ${fileId} not returned by a tool in this conversation` });
+    totalBytes += file.data.length;
+    if (totalBytes > 25 * 1024 * 1024) return yield* new DiscordToolError({ message: "Attachments exceed 25 MiB" });
+    files.push({ attachment: file.data, name: file.filename });
+  }
+  return files;
+});
+
+export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
   const client = yield* DiscordClient;
 
   // For raw REST responses, decode any bytes and normalize empty bodies to an object:
@@ -1723,12 +1739,12 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* ({ railw
         - Slash command links (</command:COMMAND_ID>, </command subcommand:COMMAND_ID>, or </command group subcommand:COMMAND_ID>).
         - Localized timestamps (<t:UNIX_SECONDS:f>) and relative timestamps (<t:UNIX_SECONDS:R>).
       ` })),
-        attachments: Schema.optionalKey(Schema.Array(railwayFileSchema).check(Schema.isMaxLength(10)).annotate({ description: "Files in a Railway sandbox. Keep the sandbox running until they are sent." })),
+        attachments: Schema.optionalKey(replyAttachments),
       }),
-      execute: ({ channelId, content, attachments = [] }) => Effect.gen(function* () {
+      execute: ({ channelId, content, attachments = [] }, { messages }) => Effect.gen(function* () {
       // Resolve the requested files and split outgoing text:
         if (content === undefined && attachments.length === 0) return yield* new DiscordToolError({ message: "Reply requires text or an attachment" });
-        const files = yield* railway.readReplyFiles(attachments);
+        const files = yield* readReplyFiles(messages, attachments);
         const chunks = content === undefined ? [undefined] : splitDiscordMessage(sanitizeDiscordMessage(content), { prefixContinuations: true });
 
         // Resolve a channel that can receive the message:
@@ -2003,12 +2019,12 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* ({ railw
         - Slash command links (</command:COMMAND_ID>, </command subcommand:COMMAND_ID>, or </command group subcommand:COMMAND_ID>).
         - Localized timestamps (<t:UNIX_SECONDS:f>) and relative timestamps (<t:UNIX_SECONDS:R>).
       ` })),
-        attachments: Schema.optionalKey(Schema.Array(railwayFileSchema).check(Schema.isMaxLength(10)).annotate({ description: "Files in a Railway sandbox. Keep the sandbox running until they are sent." })),
+        attachments: Schema.optionalKey(replyAttachments),
       }),
-      execute: ({ channelId, messageId, content, attachments = [] }) => Effect.gen(function* () {
+      execute: ({ channelId, messageId, content, attachments = [] }, { messages }) => Effect.gen(function* () {
       // Resolve the requested files and split outgoing text:
         if (content === undefined && attachments.length === 0) return yield* new DiscordToolError({ message: "Reply requires text or an attachment" });
-        const files = yield* railway.readReplyFiles(attachments);
+        const files = yield* readReplyFiles(messages, attachments);
         const chunks = content === undefined ? [undefined] : splitDiscordMessage(sanitizeDiscordMessage(content));
 
         // Resolve a channel that can receive the reply:

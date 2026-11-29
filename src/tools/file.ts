@@ -1,6 +1,7 @@
 import type { ToolResultPart } from "ai";
 import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { effectTool } from "#/utils/ai-tool";
+import { conversationFilePart } from "#/utils/conversation-file";
 import { env } from "#/utils/env";
 import { isTransientFailure, retryTransient } from "#/utils/retry";
 import { Effect, Schema, Stream } from "effect";
@@ -29,7 +30,7 @@ export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments
 
   return {
     readFile: effectTool({
-      description: "Download an attachment by ID from getReplyContext. Returns a fileId for uploadRailwayAttachment and readable content when supported. Max 10 MiB.",
+      description: "Download an attachment by ID from getReplyContext. Returns a fileId for tools that take files, and readable content when supported. Max 10 MiB.",
       inputSchema: Schema.Struct({ attachmentId: Schema.String.check(Schema.isMinLength(1)) }),
       execute: ({ attachmentId }) => Effect.gen(function* () {
         // Resolve the attachment ID against the conversation sent to the model:
@@ -70,15 +71,12 @@ export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments
         return { bytes, mediaType: mimeType, filename: name, canShowFile };
       }),
       toModelOutput: ({ toolCallId, output: { bytes, mediaType, filename, canShowFile } }) => {
-        // Show the file ID and keep the original bytes with the tool result for Railway:
+        // Show the file ID and keep the original bytes with the tool result for later tools:
         const isText = mediaType.startsWith("text/") || mediaType === "application/json";
         const canShowText = isText && bytes.length <= maxTextBytes;
-        const metadata = {
-          type: "text" as const,
-          text: JSON.stringify({ fileId: toolCallId, filename, mediaType, contentIncluded: canShowFile || canShowText }),
-          providerOptions: { readFile: { data: bytes.toString("base64") } },
-        };
-        const content: Extract<ToolResultPart["output"], { type: "content" }>["value"] = [metadata];
+        const content: Extract<ToolResultPart["output"], { type: "content" }>["value"] = [
+          conversationFilePart(toolCallId, { data: bytes, filename, mediaType }, { contentIncluded: canShowFile || canShowText }),
+        ];
 
         // Add any content the model can read:
         if (canShowText) {
