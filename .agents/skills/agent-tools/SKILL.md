@@ -24,7 +24,7 @@ The AI SDK and the model APIs accept only a flat list of tools, with no group or
 - Pass files between tools by `fileId`, as described in [conversation-files](../conversation-files/SKILL.md).
 - Define each input with `Schema` and keep descriptions on the field schemas.
 - Fail with a tagged error whose message tells the model what went wrong, such as `return yield* new DiscordToolError({ message: "Channel not found" })`.
-- Build the tools of a reply in [ai-reply.trigger.ts](../../../src/triggers/ai-reply.trigger.ts) and convert them once with `toAiTools`. Apply [Discord tool permission rules](../discord-tools/SKILL.md) independently of the model's choices.
+- Build the tools of a reply in [ai-reply.ts](../../../src/triggers/ai-reply.ts) and convert them once with `toAiTools`. Apply [Discord tool permission rules](../discord-tools/SKILL.md) independently of the model's choices.
 
 ```ts
 export const makeExampleTools = Effect.fn("makeExampleTools")(function* ({ guildId }: { guildId: string }) {

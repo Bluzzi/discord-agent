@@ -44,7 +44,7 @@ Message operations are exempt from mandatory approval and still follow the appli
 
 1. [`discord_proposeActions`](../../../src/tools/discord-approval.ts) offers the tools with `requiresApproval` available to the requester. Its `execute` validates the exact inputs and the requester's permissions with `validateDiscordApprovalAction` before presenting the plan with its buttons.
 2. Wait for the original requester to click **Approve** on the pending request.
-3. The [interaction handler](../../../src/triggers/discord-approval.trigger.ts) fetches the requester's current membership, and `executeApprovedDiscordAction` rechecks permissions for each action before executing it. Reject any action that fails the check.
+3. The [interaction handler](../../../src/triggers/discord-approval.ts) fetches the requester's current membership, and `executeApprovedDiscordAction` rechecks permissions for each action before executing it. Reject any action that fails the check.
 
 The button IDs, `validateDiscordApprovalAction` and `executeApprovedDiscordAction` live in [discord.helper-approval.ts](../../../src/integrations/discord.helper-approval.ts), shared by the tool and the interaction handler.
 
