@@ -1,7 +1,7 @@
 import type { GuildMember } from "discord.js";
 import { assert, describe, it } from "@effect/vitest";
 import { DiscordClient } from "#/integrations/discord.client";
-import { validateDiscordApprovalAction } from "#/integrations/discord.helper-permissions";
+import { validateDiscordApprovalAction } from "#/integrations/discord.helper-approval";
 import { makeDiscordTools } from "#/tools/discord";
 import { Client, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import { Effect, Layer } from "effect";

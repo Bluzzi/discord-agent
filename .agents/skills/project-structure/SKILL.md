@@ -24,7 +24,7 @@ Use lowercase English kebab-case for filename stems. In the patterns below, each
 | Shared utility | `src/utils/<purpose>.ts`. Use a short name such as `retry.ts` or `web-content.ts`. Shared runtime setup such as configuration, logging, triggers and the AI tool adapter lives in the existing `env.ts`, `logger.ts`, `trigger.ts`, `ai-tool.ts` and `schema.ts` modules. |
 | Unit test | `<module>.test.ts` next to the tested module, such as `src/utils/public-web.test.ts`. |
 
-Keep feature-specific workflow code in the function handling the feature. For example, a tool declares its schema and executes its action in the matching tool module, and message handling stays in the message event handler. Place reusable integration policy such as Discord tool permissions in the integration helper. See [discord-tools](../discord-tools/SKILL.md) for Discord approval and permission requirements.
+Keep feature-specific workflow code in the function handling the feature. For example, a tool declares its schema, its permissions and its action in the matching tool module, and message handling stays in the message event handler. An integration helper never imports from `src/tools` or `src/triggers`, and a trigger never imports another trigger. See [discord-tools](../discord-tools/SKILL.md) for Discord approval and permission requirements.
 
 Use the `#/` alias for source imports across folders. A trigger is an Effect that registers its listener or schedule in the application scope. Run new triggers from [src/main.ts](../../../src/main.ts) and preserve their timing: Discord events register before login and scheduled jobs start after login. Add a new service layer to the matching layer group in `src/main.ts`: clients first, then the services built on them.
 

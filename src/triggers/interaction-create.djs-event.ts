@@ -1,87 +1,18 @@
-import type { DiscordApprovalAction } from "#/tools/discord-approval";
-import type { GuildMember, SendableChannels } from "discord.js";
 import { tryDiscord } from "#/integrations/discord.client";
-import { executeApprovedDiscordAction, validateDiscordApprovalAction } from "#/integrations/discord.helper-permissions";
+import { discordApprovalApplyButtonId, discordApprovalCancelButtonId, executeApprovedDiscordAction } from "#/integrations/discord.helper-approval";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { tableToolWaitingApproval } from "#/tables/tool-waiting-approval.table";
 import { makeDiscordTools } from "#/tools/discord";
 import { trigger } from "#/utils/trigger";
-import dedent from "dedent";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags } from "discord.js";
-import { and, eq, lt } from "drizzle-orm";
-import { DateTime, Effect, Schema } from "effect";
-
-const applyButtonId = "discord-approval:apply";
-const cancelButtonId = "discord-approval:cancel";
-const approvalLifetimeMs = 15 * 60_000;
-
-export class DiscordApprovalError extends Schema.TaggedError<DiscordApprovalError>()("DiscordApprovalError", { message: Schema.String, cause: Schema.Defect() }) {}
-
-export const requestDiscordApproval = Effect.fn("requestDiscordApproval")(function* (
-  channel: SendableChannels,
-  requester: GuildMember,
-  proposedActions: DiscordApprovalAction[],
-  summary: string,
-) {
-  // Validate all proposed actions before presenting them:
-  const postgres = yield* Postgres;
-  const tools = yield* makeDiscordTools();
-  const actions = yield* Effect.forEach(proposedActions, ({ toolName, input }) => Effect.gen(function* () {
-    const validatedInput = yield* validateDiscordApprovalAction(tools, toolName, input, requester);
-    return { toolName, input: validatedInput };
-  }), { concurrency: "unbounded" });
-
-  // Build the approval message with the exact action parameters:
-  const now = DateTime.toDateUtc(yield* DateTime.now);
-  const expiresAt = new Date(now.getTime() + approvalLifetimeMs);
-  const overview = dedent`
-    - 👤 Demande de <@${requester.id}>, en attente de son approbation
-    - ⏳ Expire <t:${Math.floor(expiresAt.getTime() / 1000)}:R>
-
-    ${summary}
-  `;
-  const parameters = JSON.stringify(actions, null, 2);
-  const inlineDescription = `${overview}\n\n\`\`\`json\n${parameters.replaceAll("`", "\\u0060")}\n\`\`\``;
-  const inline = inlineDescription.length <= 4096;
-  const embed = new EmbedBuilder()
-    .setTitle("Actions Discord")
-    .setDescription(inline ? inlineDescription : `${overview}\n\nLe détail des actions figure dans le fichier joint, dans l’ordre d’exécution.`);
-  const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(cancelButtonId).setLabel("Annuler").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(applyButtonId).setLabel("Approuver").setStyle(ButtonStyle.Success),
-  );
-
-  // Remove expired requests and send the new approval message:
-  yield* tryPostgres(() => postgres.delete(tableToolWaitingApproval).where(lt(tableToolWaitingApproval.expiresAt, now)));
-  const message = yield* tryDiscord(() => channel.send({
-    embeds: [embed],
-    components: [buttons],
-    files: inline ? [] : [{ attachment: Buffer.from(parameters), name: "parametres-des-actions.json" }],
-    allowedMentions: { parse: [] },
-  }));
-
-  // Save the request or remove the message if it cannot be approved:
-  yield* tryPostgres(() => postgres.insert(tableToolWaitingApproval).values({
-    requesterMember: requester.id,
-    validatingMessageId: message.id,
-    channelId: channel.id,
-    actions,
-    expiresAt,
-  })).pipe(
-    Effect.tapError(() => tryDiscord(() => message.delete()).pipe(
-      Effect.catch(() => Effect.logWarning(`Could not delete Discord approval message ${message.id}`)),
-    )),
-    Effect.mapError((cause) => new DiscordApprovalError({ message: "Could not save the Discord approval request", cause })),
-  );
-
-  return { status: "waiting_approval" as const, approvalMessageUrl: message.url };
-});
+import { EmbedBuilder, MessageFlags } from "discord.js";
+import { and, eq } from "drizzle-orm";
+import { DateTime, Effect } from "effect";
 
 export const interactionCreateTrigger = trigger.discordEvent({
   eventName: "interactionCreate",
   handler: (interaction) => Effect.gen(function* () {
     // Accept approval buttons in a server:
-    if (!interaction.isButton() || (interaction.customId !== applyButtonId && interaction.customId !== cancelButtonId)) return;
+    if (!interaction.isButton() || (interaction.customId !== discordApprovalApplyButtonId && interaction.customId !== discordApprovalCancelButtonId)) return;
     const { guild, message, user } = interaction;
     if (guild === null) return;
 
@@ -117,7 +48,7 @@ export const interactionCreateTrigger = trigger.discordEvent({
       yield* tryDiscord(() => approvalMessage.edit({ embeds: [embed.setFooter({ text: "Demande expirée" })], components: [] }));
       return;
     }
-    if (interaction.customId === cancelButtonId) {
+    if (interaction.customId === discordApprovalCancelButtonId) {
       yield* tryDiscord(() => approvalMessage.edit({ embeds: [embed.setFooter({ text: "Demande annulée" })], components: [] }));
       return;
     }

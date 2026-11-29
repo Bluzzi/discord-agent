@@ -1,11 +1,9 @@
-import type { DiscordApprovalAction } from "#/tools/discord-approval";
 import type { Message } from "discord.js";
-import { requestDiscordApproval } from "./interaction-create.djs-event";
 import { AiModel } from "#/integrations/ai-sdk.client";
 import { aiUsage } from "#/integrations/ai-sdk.helper-usage";
 import { tryDiscord } from "#/integrations/discord.client";
 import { getDiscordChannelPermissions } from "#/integrations/discord.helper";
-import { makeDiscordToolsForMessage } from "#/integrations/discord.helper-permissions";
+import { toDiscordMessageTools } from "#/integrations/discord.helper-permissions";
 import { DiscordTyping } from "#/integrations/discord.helper-typing";
 import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
@@ -13,6 +11,8 @@ import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { Railway } from "#/integrations/railway.client";
 import { reportError } from "#/tables/error-reporting.helper";
 import { tableModelUsage } from "#/tables/model-usage.table";
+import { makeDiscordTools } from "#/tools/discord";
+import { makeDiscordApprovalTools } from "#/tools/discord-approval";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
 import { makeFileTools } from "#/tools/file";
 import { makeGithubTools } from "#/tools/github";
@@ -121,9 +121,9 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
 
   // Select the tools available for this conversation:
   const requester = message.member;
-  const requestApproval = (actions: DiscordApprovalAction[], summary: string) => requestDiscordApproval(message.channel, requester, actions, summary);
   const tools = yield* toAiTools({
-    ...yield* makeDiscordToolsForMessage({ message, requestApproval }),
+    ...toDiscordMessageTools(yield* makeDiscordTools(), { message, requester }),
+    ...yield* makeDiscordApprovalTools({ message, requester }),
     ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
     ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments) }),
     ...((yield* Railway).isConfigured ? yield* makeSandboxTools() : {}),

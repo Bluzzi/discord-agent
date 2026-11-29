@@ -1,23 +1,33 @@
-import type { DiscordToolName, DiscordTools } from "#/tools/discord";
-import type { Effect } from "effect";
-import { getDiscordReplyToolInputSchema, resolveDiscordReplyToolInput } from "#/tools/discord";
+import type { DiscordClient } from "#/integrations/discord.client";
+import type { AnyEffectTool } from "#/utils/ai-tool";
+import type { GuildMember, Message } from "discord.js";
+import { tryDiscord } from "#/integrations/discord.client";
+import { discordApprovalApplyButtonId, discordApprovalCancelButtonId, validateDiscordApprovalAction } from "#/integrations/discord.helper-approval";
+import { getDiscordReplyToolInputSchema, getOfferedDiscordToolNames, resolveDiscordReplyToolInput } from "#/integrations/discord.helper-permissions";
+import { Postgres, tryPostgres } from "#/integrations/postgres.client";
+import { tableToolWaitingApproval } from "#/tables/tool-waiting-approval.table";
+import { makeDiscordTools } from "#/tools/discord";
 import { effectTool } from "#/utils/ai-tool";
 import dedent from "dedent";
-import { Schema } from "effect";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import { lt } from "drizzle-orm";
+import { DateTime, Effect, Schema } from "effect";
 
-export type DiscordApprovalAction = { toolName: DiscordToolName; input: Record<string, unknown> };
-export type RequestApproval<E, R> = (actions: DiscordApprovalAction[], summary: string) => Effect.Effect<{ status: "waiting_approval"; approvalMessageUrl: string }, E, R>;
+export class DiscordApprovalError extends Schema.TaggedError<DiscordApprovalError>()("DiscordApprovalError", { message: Schema.String, cause: Schema.Defect() }) {}
 
-export const makeDiscordApprovalTools = <E, R>({ tools, actionNames, guildId, requestApproval }: {
-  tools: DiscordTools;
-  actionNames: readonly [DiscordToolName, ...DiscordToolName[]];
-  guildId: string;
-  requestApproval: RequestApproval<E, R>;
-}) => {
-  // Accept only the mutations available to the requesting member, without the guild ID supplied by the reply:
+export const makeDiscordApprovalTools = Effect.fn("makeDiscordApprovalTools")(function* ({ message, requester }: {
+  message: Message<true>;
+  requester: GuildMember;
+}): Effect.fn.Return<Record<string, AnyEffectTool<DiscordClient | Postgres>>, never, DiscordClient> {
+  const approvalLifetimeMs = 15 * 60_000;
+
+  // Accept only the mutations available to the requester, without the guild ID supplied by the reply:
+  const tools = yield* makeDiscordTools();
+  const actionNames = getOfferedDiscordToolNames(tools, requester).filter((name) => tools[name].requiresApproval);
+  if (actionNames.length === 0) return {};
   const actions = actionNames.map((name) => Schema.Struct({
     toolName: Schema.Literal(name),
-    input: getDiscordReplyToolInputSchema(tools, name).annotate({ description: tools[name].description }),
+    input: getDiscordReplyToolInputSchema(tools[name]).annotate({ description: tools[name].description }),
   }));
 
   return {
@@ -39,14 +49,59 @@ export const makeDiscordApprovalTools = <E, R>({ tools, actionNames, guildId, re
           - Localized timestamps (<t:UNIX_SECONDS:f>) and relative timestamps (<t:UNIX_SECONDS:R>).
         ` }),
       }),
-      execute: ({ actions: proposedActions, summary }) => {
-        // Store the resolved guild ID with each action for approval-time validation:
-        const resolvedActions = proposedActions.map(({ toolName, input }) => ({
-          toolName,
-          input: resolveDiscordReplyToolInput(tools, toolName, input, guildId),
+      execute: ({ actions: proposedActions, summary }) => Effect.gen(function* () {
+        // Validate every action with the guild ID of the reply before presenting them:
+        const postgres = yield* Postgres;
+        const validatedActions = yield* Effect.forEach(proposedActions, ({ toolName, input }) => Effect.gen(function* () {
+          const resolvedInput = resolveDiscordReplyToolInput(tools[toolName], input, message.guildId);
+          return { toolName, input: yield* validateDiscordApprovalAction(tools, toolName, resolvedInput, requester) };
+        }), { concurrency: "unbounded" });
+
+        // Build the approval message with the exact action parameters:
+        const now = DateTime.toDateUtc(yield* DateTime.now);
+        const expiresAt = new Date(now.getTime() + approvalLifetimeMs);
+        const overview = dedent`
+          - 👤 Demande de <@${requester.id}>, en attente de son approbation
+          - ⏳ Expire <t:${Math.floor(expiresAt.getTime() / 1000)}:R>
+
+          ${summary.trim().replace(/\s*[\r\n]+\s*/gu, " ")}
+        `;
+        const parameters = JSON.stringify(validatedActions, null, 2);
+        const inlineDescription = `${overview}\n\n\`\`\`json\n${parameters.replaceAll("`", "\\u0060")}\n\`\`\``;
+        const inline = inlineDescription.length <= 4096;
+        const embed = new EmbedBuilder()
+          .setTitle("Actions Discord")
+          .setDescription(inline ? inlineDescription : `${overview}\n\nLe détail des actions figure dans le fichier joint, dans l’ordre d’exécution.`);
+        const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId(discordApprovalCancelButtonId).setLabel("Annuler").setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(discordApprovalApplyButtonId).setLabel("Approuver").setStyle(ButtonStyle.Success),
+        );
+
+        // Remove expired requests and send the new approval message:
+        yield* tryPostgres(() => postgres.delete(tableToolWaitingApproval).where(lt(tableToolWaitingApproval.expiresAt, now)));
+        const approvalMessage = yield* tryDiscord(() => message.channel.send({
+          embeds: [embed],
+          components: [buttons],
+          files: inline ? [] : [{ attachment: Buffer.from(parameters), name: "parametres-des-actions.json" }],
+          allowedMentions: { parse: [] },
         }));
-        return requestApproval(resolvedActions, summary.trim().replace(/\s*[\r\n]+\s*/gu, " "));
-      },
+
+        // Save the request or remove the message if it cannot be approved:
+        yield* tryPostgres(() => postgres.insert(tableToolWaitingApproval).values({
+          requesterMember: requester.id,
+          validatingMessageId: approvalMessage.id,
+          channelId: message.channelId,
+          actions: validatedActions,
+          expiresAt,
+        })).pipe(
+          Effect.tapError(() => tryDiscord(() => approvalMessage.delete()).pipe(
+            Effect.catch(() => Effect.logWarning(`Could not delete Discord approval message ${approvalMessage.id}`)),
+          )),
+          Effect.mapError((cause) => new DiscordApprovalError({ message: "Could not save the Discord approval request", cause })),
+        );
+
+        return { status: "waiting_approval" as const, approvalMessageUrl: approvalMessage.url };
+      }),
     }),
   };
-};
+});
