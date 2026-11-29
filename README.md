@@ -88,4 +88,5 @@ Enable the Message Content and Server Members intents for your Discord bot. Set 
 | `pnpm run start` | Start the bot. |
 | `pnpm run ts:check` | Check TypeScript types. |
 | `pnpm run lint:fix` | Run ESLint and apply available fixes. |
+| `pnpm run test` | Run the unit tests. |
 | `pnpm run db:migration:create` | Generate a migration after changing the database schema. |
