@@ -13,11 +13,14 @@ export class ExaError extends Schema.TaggedError<ExaError>()("ExaError", { cause
   }
 }
 
-/** Run an Exa API call and keep its rejection as a typed failure */
-export const tryExa = <A>(call: () => Promise<A>) => Effect.tryPromise({
+/** Run an Exa API call with a timeout and keep its rejection as a typed failure */
+export const tryExa = <A>(call: (signal: AbortSignal) => Promise<A>) => Effect.tryPromise({
   try: call,
   catch: (cause) => new ExaError({ cause }),
-});
+}).pipe(Effect.timeoutOrElse({
+  duration: "10 seconds",
+  orElse: () => Effect.fail(new ExaError({ cause: new Error("Exa request timed out") })),
+}));
 
 export class ExaClient extends Context.Service<ExaClient, Exa>()("discord-agent/integrations/ExaClient") {
   // Resolve the API key on request so an empty key only fails web search:

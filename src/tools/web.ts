@@ -21,11 +21,11 @@ export const makeWebTools = Effect.fn("makeWebTools")(function* () {
         // Search for sources within the requested publication window:
         const rangeDays = { day: 1, week: 7, month: 30, year: 365 };
         const now = yield* DateTime.now;
-        const { results } = yield* tryExa(() => exa.search(query, {
+        const { results } = yield* tryExa((signal) => exa.search(query, {
           numResults,
           startPublishedDate: timeRange ? DateTime.formatIso(DateTime.subtract(now, { days: rangeDays[timeRange] })) : undefined,
           contents: { highlights: true },
-        }, { timeout: 10000 })).pipe(retryTransient);
+        }, { signal })).pipe(retryTransient);
 
         // Return normalized links and short snippets:
         return results.slice(0, numResults).flatMap((result) => {

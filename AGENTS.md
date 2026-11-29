@@ -20,7 +20,7 @@ guide doesn't cover, search through the source code in `node_modules/effect/src`
 - **Write reusable functions with `Effect.fn("name")` and inline code with `Effect.gen`.** Use `Effect.fnUntraced` only for small internal helpers in hot paths.
 - **Validate with `Schema` from `effect`.** Convert a tool input schema with `toAiSchema` from [src/utils/schema.ts](src/utils/schema.ts), which aligns the JSON Schema sent to the model. Never import `zod`: it stays installed only as a peer dependency of the AI SDK.
 - **Use the Effect modules for configuration, logs, time and schedules.** Read variables with `yield* env.NAME` from [src/utils/env.ts](src/utils/env.ts), log with `Effect.logInfo`, `Effect.logWarning` and `Effect.logError`, read the time with `DateTime.now` or `Clock`, and repeat work with `Schedule`.
-- **Bound every external call and retry only idempotent reads.** Each `tryX` wrapper of an integration applies its timeout. Pipe `retryTransient` from [src/utils/retry.ts](src/utils/retry.ts) on reads whose error exposes `retryable`. Never retry a mutation such as a ban, a message or a write.
+- **Bound every external call and retry only idempotent reads.** Each `tryX` wrapper of an integration applies its timeout, except `tryDiscord` because Discord.js already bounds and retries its calls. Pipe `retryTransient` from [src/utils/retry.ts](src/utils/retry.ts) on reads whose error exposes `retryable`. Never retry a mutation such as a ban, a message or a write.
 
 ## Feature requirements
 

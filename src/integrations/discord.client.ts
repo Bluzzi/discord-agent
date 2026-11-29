@@ -7,7 +7,11 @@ export class DiscordError extends Schema.TaggedError<DiscordError>()("DiscordErr
   }
 }
 
-/** Run a Discord.js call and keep its rejection as a typed failure */
+/**
+ * Run a Discord.js call and keep its rejection as a typed failure.
+ * No timeout or retry here: Discord.js already limits each REST attempt to 15 seconds,
+ * retries up to 3 times on network errors, timeouts and 5xx responses, and queues requests on rate limits.
+ */
 export const tryDiscord = <Call extends () => PromiseLike<unknown>>(call: Call): Effect.Effect<Awaited<ReturnType<Call>>, DiscordError> => Effect.tryPromise({
   try: async (): Promise<Awaited<ReturnType<Call>>> => await call() as Awaited<ReturnType<Call>>,
   catch: (cause) => new DiscordError({ cause }),

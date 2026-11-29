@@ -1,5 +1,5 @@
 import type { Guild } from "discord.js";
-import { Postgres, tryPostgres } from "#/integrations/postgres.client";
+import { Postgres, PostgresError, tryPostgres } from "#/integrations/postgres.client";
 import { tableDiscordGuild } from "#/tables/discord-guild.table";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -13,5 +13,6 @@ export const ensureDiscordGuild = Effect.fn("ensureDiscordGuild")(function* (gui
       target: tableDiscordGuild.guildId,
       set: { updatedAt: sql`${tableDiscordGuild.updatedAt}` },
     }).returning({ id: tableDiscordGuild.id }));
-  return row!.id;
+  if (row === undefined) return yield* new PostgresError({ cause: new Error("Guild upsert returned no row") });
+  return row.id;
 });

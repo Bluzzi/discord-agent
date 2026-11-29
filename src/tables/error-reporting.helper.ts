@@ -2,7 +2,7 @@ import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { utcNow } from "#/integrations/postgres.helper-timestamps";
 import { tableErrorReportingOccurrence } from "#/tables/error-reporting-occurrence.table";
 import { tableErrorReporting } from "#/tables/error-reporting.table";
-import { Effect } from "effect";
+import { Cause, Effect } from "effect";
 import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 
@@ -30,11 +30,12 @@ export const reportError = Effect.fn("reportError")(function* (error: unknown, l
       errorId: report.id,
       messageInspect: inspect(error, { depth: null, customInspect: false }),
     });
-  })).pipe(Effect.as(true), Effect.catch(() => Effect.succeed(false)));
-  if (!saved) {
-    yield* Effect.logError(`${label} (could not save error ${id})`);
-    return;
-  }
+  })).pipe(
+    Effect.as(true),
+    // Keep the original error and the save failure in the logs when the report cannot be saved:
+    Effect.catch((saveError) => Effect.logError(`${label} (could not save error ${id})`, Cause.fail(error), Cause.fail(saveError)).pipe(Effect.as(false))),
+  );
+  if (!saved) return;
 
   yield* Effect.logError(`${label} (error occurrence ID ${id})`);
 });

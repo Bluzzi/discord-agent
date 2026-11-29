@@ -1,5 +1,5 @@
 import type { GuildBasedChannel, GuildMember } from "discord.js";
-import { Postgres, tryPostgres } from "#/integrations/postgres.client";
+import { Postgres, PostgresError, tryPostgres } from "#/integrations/postgres.client";
 import { tableDiscordCategory } from "#/tables/discord-category.table";
 import { tableDiscordChannel } from "#/tables/discord-channel.table";
 import { ensureDiscordGuild } from "#/tables/discord-guild.helper";
@@ -43,5 +43,6 @@ export const ensureDiscordChannelAndMember = Effect.fn("ensureDiscordChannelAndM
     }).returning({ id: tableDiscordMember.id })),
   ], { concurrency: "unbounded" });
 
-  return { guildId, channelId: channelRow!.id, memberId: memberRow!.id };
+  if (channelRow === undefined || memberRow === undefined) return yield* new PostgresError({ cause: new Error("Channel or member upsert returned no row") });
+  return { guildId, channelId: channelRow.id, memberId: memberRow.id };
 });

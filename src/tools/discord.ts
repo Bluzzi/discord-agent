@@ -1789,9 +1789,6 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       execute: ({ channelId, userId, title, description, color, thumbnail, fields, buttons }) => Effect.gen(function* () {
       // Require exactly one destination:
-        if (channelId === undefined && userId === undefined) {
-          return yield* new DiscordToolError({ message: "Provide a target: channelId or userId" });
-        }
         if (channelId !== undefined && userId !== undefined) {
           return yield* new DiscordToolError({ message: "Provide only one target: channelId or userId" });
         }
@@ -1829,7 +1826,8 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         }
 
         // Open a direct message and send the embed:
-        const user = yield* tryDiscord(() => client.users.fetch(userId!));
+        if (userId === undefined) return yield* new DiscordToolError({ message: "Provide a target: channelId or userId" });
+        const user = yield* tryDiscord(() => client.users.fetch(userId));
         const dmChannel = yield* tryDiscord(() => user.createDM());
 
         const message = yield* tryDiscord(() => dmChannel.send(payload));

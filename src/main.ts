@@ -2,6 +2,7 @@ import { NodeRuntime } from "@effect/platform-node";
 import { AiModel } from "#/integrations/ai-sdk.client";
 import { DiscordClient, tryDiscord } from "#/integrations/discord.client";
 import { DiscordTyping } from "#/integrations/discord.helper-typing";
+import { DiscordVoiceSessions } from "#/integrations/discord.helper-voice";
 import { ExaClient } from "#/integrations/exa.client";
 import { Github } from "#/integrations/github.client";
 import { OpenRouterSdk } from "#/integrations/openrouter.client";
@@ -84,7 +85,7 @@ const clientsLayer = Layer.mergeAll(
   ExaClient.layer,
   Railway.layer,
 );
-const servicesLayer = Layer.mergeAll(DiscordTyping.layer, OpenRouterPricing.layer, AiModel.layer).pipe(Layer.provideMerge(clientsLayer));
+const servicesLayer = Layer.mergeAll(DiscordTyping.layer, DiscordVoiceSessions.layer, OpenRouterPricing.layer, AiModel.layer).pipe(Layer.provideMerge(clientsLayer));
 const appLayer = Triggers.layer.pipe(Layer.provideMerge(servicesLayer));
 
 // Validate the whole configuration before building the services, and log fatal failures with the application logger:

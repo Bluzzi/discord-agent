@@ -1,7 +1,7 @@
 import type { LanguageModelUsage } from "ai";
 import { OpenRouterApiError, OpenRouterSdk, tryOpenRouter } from "#/integrations/openrouter.client";
 import { retryTransient } from "#/utils/retry";
-import { Context, Effect, Layer, Semaphore, Stream } from "effect";
+import { Cache, Context, Duration, Effect, Exit, Layer, Stream } from "effect";
 
 type OpenRouterModelPricing = {
   acceptsImages: boolean;
@@ -25,47 +25,48 @@ const parsePrice = (value: string | undefined): number | undefined => {
 
 export class OpenRouterPricing extends Context.Service<OpenRouterPricing, {
   readonly acceptsImages: (modelId: string) => Effect.Effect<boolean, OpenRouterApiError>;
-  /** Compute input and output prices (USD) from OpenRouter public pricing (fetched once and cached), or undefined when the model pricing is unknown */
+  /** Compute input and output prices (USD) from OpenRouter public pricing (fetched once per model and cached), or undefined when the model pricing is unknown */
   readonly computeUsagePrices: (modelId: string, usage: LanguageModelUsage) => Effect.Effect<{ inputPrice: number | undefined; outputPrice: number | undefined }, OpenRouterApiError>;
 }>()("discord-agent/integrations/OpenRouterPricing") {
   public static readonly layer = Layer.effect(OpenRouterPricing, Effect.gen(function* () {
     const openRouter = yield* OpenRouterSdk;
-    const pricingByModelId = new Map<string, OpenRouterModelPricing>();
-    const loading = yield* Semaphore.make(1);
 
-    // Load the pricing once, even when several replies need it at the same time:
-    const loadPricing = loading.withPermits(1)(Effect.gen(function* () {
-      if (pricingByModelId.size > 0) return pricingByModelId;
-
-      // Retrieve model metadata and rebuild the pricing cache:
+    const loadModelPricing = Effect.fn("OpenRouterPricing.load")(function* (modelId: string) {
+      // Find the model in the paginated model list:
       const pages = yield* tryOpenRouter(() => openRouter.models.list()).pipe(retryTransient);
+      let pricing: OpenRouterModelPricing | undefined;
       yield* Stream.fromAsyncIterable(pages, (cause) => new OpenRouterApiError({ cause })).pipe(Stream.runForEach((page) => Effect.sync(() => {
-        for (const model of page.result.data) {
-          const prompt = parsePrice(model.pricing.prompt);
-          const completion = parsePrice(model.pricing.completion);
+        const model = page.result.data.find(({ id }) => id === modelId);
+        if (model === undefined) return;
+        const prompt = parsePrice(model.pricing.prompt);
+        const completion = parsePrice(model.pricing.completion);
+        if (prompt === undefined || completion === undefined) return;
 
-          if (prompt === undefined || completion === undefined) continue;
-
-          pricingByModelId.set(model.id, {
-            acceptsImages: model.architecture.inputModalities.includes("image"),
-            prompt,
-            completion,
-            inputCacheRead: parsePrice(model.pricing.inputCacheRead),
-            inputCacheWrite: parsePrice(model.pricing.inputCacheWrite),
-          });
-        }
+        pricing = {
+          acceptsImages: model.architecture.inputModalities.includes("image"),
+          prompt,
+          completion,
+          inputCacheRead: parsePrice(model.pricing.inputCacheRead),
+          inputCacheWrite: parsePrice(model.pricing.inputCacheWrite),
+        };
       })));
-      return pricingByModelId;
-    }).pipe(Effect.withSpan("OpenRouterPricing.load")));
+      return pricing;
+    });
+
+    // Load the pricing of a model once, share concurrent loads, and retry on the next request after a failure:
+    const pricingByModelId = yield* Cache.makeWith(loadModelPricing, {
+      capacity: 16,
+      timeToLive: (exit) => Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
+    });
 
     const acceptsImages = Effect.fn("OpenRouterPricing.acceptsImages")(function* (modelId: string) {
-      const pricing = yield* loadPricing;
-      return pricing.get(modelId)?.acceptsImages ?? true;
+      const pricing = yield* Cache.get(pricingByModelId, modelId);
+      return pricing?.acceptsImages ?? true;
     });
 
     const computeUsagePrices = Effect.fn("OpenRouterPricing.computeUsagePrices")(function* (modelId: string, usage: LanguageModelUsage) {
       // Use the pricing for the model reported by the provider:
-      const pricing = (yield* loadPricing).get(modelId);
+      const pricing = yield* Cache.get(pricingByModelId, modelId);
 
       if (pricing === undefined) {
         return { inputPrice: undefined, outputPrice: undefined };
