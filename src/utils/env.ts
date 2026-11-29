@@ -8,8 +8,6 @@ export const env = {
   // PostgreSQL connection URL:
   POSTGRESQL_URL: Config.Redacted("POSTGRESQL_URL"),
 
-  // Discord user ID of the bot:
-  DISCORD_BOT_ID: Config.String("DISCORD_BOT_ID"),
   // Token used to authenticate the bot with Discord:
   DISCORD_BOT_TOKEN: Config.Redacted("DISCORD_BOT_TOKEN"),
   // Bot name used in the model instructions:

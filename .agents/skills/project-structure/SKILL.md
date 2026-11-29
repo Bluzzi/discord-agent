@@ -37,7 +37,7 @@ Use the `#/` alias for source imports across folders. A trigger is an Effect tha
 | `tsconfig.json`, `eslint.config.js`, `vitest.config.ts` | TypeScript settings and source aliases, ESLint configuration, and Vitest configuration. |
 | `Dockerfile`, `.github/workflows/ci.yml` | Container build and automated CI workflow. |
 | `README.md`, `AGENTS.md`, `.agents/skills/` | Project documentation, repository-wide agent instructions, and on-demand skills. Follow the `skill-creator` skill when modifying a skill. |
-| `.gitignore` | Version-control exclusions. |
+| `.gitignore`, `.dockerignore` | Version-control and container build exclusions. |
 
 ## Constraints
 

@@ -39,7 +39,7 @@ export const isPublicAddress = (address: string) => {
 
 /** A request the public web policy refuses, reported to the model with its code */
 export class PublicWebError extends Schema.TaggedError<PublicWebError>()("PublicWebError", {
-  code: Schema.Literals(["invalid_url", "non_public_url", "body_too_large", "unsupported_encoding"]),
+  code: Schema.Literals(["invalid_url", "non_public_url", "body_too_large", "unsupported_encoding", "invalid_redirect", "redirect_limit", "http_error"]),
 }) {
   public override get message() {
     return this.code;
@@ -92,7 +92,7 @@ export const getPublicPage = Effect.fn("getPublicPage")(function* (url: URL, hea
   });
 });
 
-const maxBytes = 1024 * 1024;
+const pageMaxBytes = 1024 * 1024;
 const decompressors = {
   gzip: createGunzip,
   deflate: createInflate,
@@ -100,7 +100,7 @@ const decompressors = {
 };
 
 // Collect a Node.js stream within the size limit (pipeline expects an async function):
-const collect = async (source: AsyncIterable<Buffer>) => {
+const collect = (maxBytes: number) => async (source: AsyncIterable<Buffer>) => {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of source) {
@@ -111,7 +111,7 @@ const collect = async (source: AsyncIterable<Buffer>) => {
   return Buffer.concat(chunks, total);
 };
 
-export const readPageBody = Effect.fn("readPageBody")(function* (response: IncomingMessage) {
+export const readPageBody = Effect.fn("readPageBody")(function* (response: IncomingMessage, maxBytes: number = pageMaxBytes) {
   // Reject oversized responses before reading their bodies:
   const encoding = response.headers["content-encoding"]?.toLowerCase() ?? "identity";
   if (Number(response.headers["content-length"]) > maxBytes) {
@@ -121,12 +121,42 @@ export const readPageBody = Effect.fn("readPageBody")(function* (response: Incom
 
   // Apply the same size limit to plain and decompressed bytes:
   if (encoding === "identity") {
-    return yield* Effect.tryPromise({ try: () => collect(response as AsyncIterable<Buffer>), catch: toWebError }).pipe(Effect.onInterrupt(() => Effect.sync(() => response.destroy())));
+    return yield* Effect.tryPromise({ try: () => collect(maxBytes)(response as AsyncIterable<Buffer>), catch: toWebError }).pipe(Effect.onInterrupt(() => Effect.sync(() => response.destroy())));
   }
   if (!Object.hasOwn(decompressors, encoding)) {
     response.destroy();
     return yield* new PublicWebError({ code: "unsupported_encoding" });
   }
   const decompress = decompressors[encoding as keyof typeof decompressors];
-  return yield* Effect.tryPromise({ try: (signal) => pipeline(response, decompress(), collect, { signal }), catch: toWebError });
+  return yield* Effect.tryPromise({ try: (signal) => pipeline(response, decompress(), collect(maxBytes), { signal }), catch: toWebError });
 });
+
+/** Download a public HTTP(S) file within a size limit, following up to 5 redirects */
+export const downloadPublicFile = Effect.fn("downloadPublicFile")(function* (value: string, maxBytes: number) {
+  const initialUrl = parseWebUrl(value);
+  if (initialUrl === null) return yield* new PublicWebError({ code: "invalid_url" });
+  let url = initialUrl;
+
+  for (let redirects = 0; redirects <= 5; redirects += 1) {
+    const response = yield* getPublicPage(url, {});
+    const status = response.statusCode ?? 0;
+
+    // Close a redirect response before following its location:
+    if ([301, 302, 303, 307, 308].includes(status)) {
+      response.destroy();
+      const location = response.headers.location;
+      const next = location === undefined || location === "" ? null : parseWebUrl(location, url);
+      if (next === null) return yield* new PublicWebError({ code: "invalid_redirect" });
+      url = next;
+      continue;
+    }
+
+    // Read a successful response within the size limit:
+    if (status < 200 || status >= 300) {
+      response.destroy();
+      return yield* new PublicWebError({ code: "http_error" });
+    }
+    return { data: yield* readPageBody(response, maxBytes), contentType: response.headers["content-type"] };
+  }
+  return yield* new PublicWebError({ code: "redirect_limit" });
+}, Effect.timeoutOrElse({ duration: "20 seconds", orElse: () => Effect.fail(new WebRequestError({ cause: new Error("Download timed out") })) }));

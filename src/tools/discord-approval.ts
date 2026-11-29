@@ -2,7 +2,7 @@ import type { DiscordClient } from "#/integrations/discord.client";
 import type { AnyEffectTool } from "#/utils/ai-tool";
 import type { GuildMember, Message } from "discord.js";
 import { tryDiscord } from "#/integrations/discord.client";
-import { discordApprovalApplyButtonId, discordApprovalCancelButtonId, validateDiscordApprovalAction } from "#/integrations/discord.helper-approval";
+import { discordApprovalApplyButtonId, discordApprovalCancelButtonId, discordApprovalTitle, validateDiscordApprovalAction } from "#/integrations/discord.helper-approval";
 import { getDiscordReplyToolInputSchema, getOfferedDiscordToolNames, resolveDiscordReplyToolInput } from "#/integrations/discord.helper-permissions";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { tableToolWaitingApproval } from "#/tables/tool-waiting-approval.table";
@@ -61,17 +61,18 @@ export const makeDiscordApprovalTools = Effect.fn("makeDiscordApprovalTools")(fu
         const now = DateTime.toDateUtc(yield* DateTime.now);
         const expiresAt = new Date(now.getTime() + approvalLifetimeMs);
         const overview = dedent`
-          - 👤 Demande de <@${requester.id}>, en attente de son approbation
-          - ⏳ Expire <t:${Math.floor(expiresAt.getTime() / 1000)}:R>
+          - 👤 Demande de <@${requester.id}>
 
           ${summary.trim().replace(/\s*[\r\n]+\s*/gu, " ")}
         `;
         const parameters = JSON.stringify(validatedActions, null, 2);
         const inlineDescription = `${overview}\n\n\`\`\`json\n${parameters.replaceAll("`", "\\u0060")}\n\`\`\``;
         const inline = inlineDescription.length <= 4096;
+        // The pending status is a field, which the approval handler removes once the request ends:
         const embed = new EmbedBuilder()
-          .setTitle("Actions Discord")
-          .setDescription(inline ? inlineDescription : `${overview}\n\nLe détail des actions figure dans le fichier joint, dans l’ordre d’exécution.`);
+          .setTitle(discordApprovalTitle)
+          .setDescription(inline ? inlineDescription : `${overview}\n\nLe détail des actions figure dans le fichier joint, dans l’ordre d’exécution.`)
+          .setFields({ name: "En attente d’approbation", value: `⏳ Expire <t:${String(Math.floor(expiresAt.getTime() / 1000))}:R>` });
         const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder().setCustomId(discordApprovalCancelButtonId).setLabel("Annuler").setStyle(ButtonStyle.Secondary),
           new ButtonBuilder().setCustomId(discordApprovalApplyButtonId).setLabel("Approuver").setStyle(ButtonStyle.Success),

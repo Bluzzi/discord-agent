@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { getPublicPage, isPublicAddress, parseWebUrl } from "#/utils/public-web";
+import { downloadPublicFile, getPublicPage, isPublicAddress, parseWebUrl } from "#/utils/public-web";
 import { Effect } from "effect";
 
 describe("parseWebUrl", () => {
@@ -43,5 +43,14 @@ describe("getPublicPage", () => {
   it.effect("refuses explicit ports", () => Effect.gen(function* () {
     const error = yield* Effect.flip(getPublicPage(new URL("https://example.com:8443/"), {}));
     assert.strictEqual(error._tag === "PublicWebError" ? error.code : undefined, "invalid_url");
+  }));
+});
+
+describe("downloadPublicFile", () => {
+  it.effect("refuses URLs that are not public HTTP(S) before any request", () => Effect.gen(function* () {
+    for (const [url, code] of [["file:///app/.env", "invalid_url"], ["http://169.254.169.254/latest/meta-data", "non_public_url"], ["http://[::1]/", "non_public_url"]] as const) {
+      const error = yield* Effect.flip(downloadPublicFile(url, 1024));
+      assert.strictEqual(error._tag === "PublicWebError" ? error.code : undefined, code);
+    }
   }));
 });

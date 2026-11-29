@@ -34,7 +34,6 @@ process.on("uncaughtException", (error, origin) => {
 
 const main = Effect.gen(function* () {
   // Apply database migrations:
-  const DISCORD_BOT_TOKEN = yield* env.DISCORD_BOT_TOKEN;
   const postgres = yield* Postgres;
   yield* tryPostgres(() => migrate(postgres, { migrationsFolder: join(process.cwd(), "drizzle") }));
 
@@ -50,6 +49,7 @@ const main = Effect.gen(function* () {
   yield* openRouterQuotaTrigger;
 
   // Connect to Discord:
+  const DISCORD_BOT_TOKEN = yield* env.DISCORD_BOT_TOKEN;
   const client = yield* DiscordClient;
   yield* tryDiscord(() => client.login(Redacted.value(DISCORD_BOT_TOKEN)));
 

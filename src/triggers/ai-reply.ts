@@ -8,6 +8,7 @@ import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { Railway } from "#/integrations/railway.client";
+import { defaultDiscordGuildTimezone, tableDiscordGuild } from "#/tables/discord-guild.table";
 import { reportError } from "#/tables/error-reporting.helper";
 import { tableModelUsage } from "#/tables/model-usage.table";
 import { makeDiscordTools } from "#/tools/discord";
@@ -24,6 +25,7 @@ import { trigger } from "#/utils/trigger";
 import { stepCountIs, type StepResult, streamText, type ToolResultPart, type ToolSet } from "ai";
 import dedent from "dedent";
 import { MessageType, PermissionFlagsBits } from "discord.js";
+import { eq } from "drizzle-orm";
 import { Clock, DateTime, Effect, Schema, Stream } from "effect";
 import { randomUUID } from "node:crypto";
 
@@ -42,11 +44,10 @@ export const aiReplyTrigger = Effect.all([
       if (!message.inGuild()) return;
       if (message.author.bot) return;
       if (!message.channel.isSendable()) return;
-      if (!message.channel.isTextBased()) return;
       if (!message.member) return;
 
       // Accept a direct reply to the bot or an explicit mention:
-      const DISCORD_BOT_ID = yield* env.DISCORD_BOT_ID;
+      const DISCORD_BOT_ID = message.client.user.id;
       const DISCORD_BOT_NAME = yield* env.DISCORD_BOT_NAME;
       const isReplyToBot = message.type === MessageType.Reply && message.mentions.repliedUser?.id === DISCORD_BOT_ID;
       const mentionsBot = message.mentions.has(DISCORD_BOT_ID, { ignoreEveryone: true, ignoreRoles: true, ignoreRepliedUser: true });
@@ -87,7 +88,7 @@ export const aiReplyTrigger = Effect.all([
       messages.sort((a, b) => a.createdTimestamp - b.createdTimestamp);
 
       // Prepare the channel and target references for the AI context:
-      const faleToolCallID = randomUUID();
+      const contextToolCallId = randomUUID();
       const conversation = messages.map((element) => ({
         id: element.id,
         authorId: element.author.id,
@@ -122,6 +123,11 @@ export const aiReplyTrigger = Effect.all([
         },
       };
 
+      // Read the guild timezone used for the current date and time:
+      const postgres = yield* Postgres;
+      const [storedGuild] = yield* tryPostgres(() => postgres.select({ timezone: tableDiscordGuild.timezone }).from(tableDiscordGuild).where(eq(tableDiscordGuild.guildId, message.guildId)));
+      const timezone = storedGuild?.timezone ?? defaultDiscordGuildTimezone;
+
       // Select the tools available for this conversation:
       const requester = message.member;
       const tools = yield* toAiTools({
@@ -153,7 +159,6 @@ export const aiReplyTrigger = Effect.all([
         const modelUsed = completedSteps.at(-1)?.model.modelId;
         if (modelUsed === undefined) return;
         const prices = yield* (yield* OpenRouterPricing).computeUsagePrices(modelUsed, usage);
-        const postgres = yield* Postgres;
         yield* tryPostgres(() => postgres.insert(tableModelUsage).values({
           cause: "reply_to_message",
           stepCount: completedSteps.length,
@@ -199,7 +204,7 @@ export const aiReplyTrigger = Effect.all([
 
           Contexte d'exécution :
           - Ton ID Discord : ${DISCORD_BOT_ID}
-          - Date et heure actuelles : ${formatFrenchDateTime(yield* DateTime.now, "Europe/Paris")}
+          - Date et heure actuelles : ${formatFrenchDateTime(yield* DateTime.now, timezone)}
 
           Le message cible est marqué isTarget.
           Chaque message liste les métadonnées de ses pièces jointes. Utilise \`file_read\` avec l'ID de la pièce jointe si tu as besoin de lire son contenu. Si le message demande de traiter une image sans la préciser, privilégie les images du message cible, puis celles du message auquel il répond.
@@ -207,11 +212,11 @@ export const aiReplyTrigger = Effect.all([
         messages: [
           {
             role: "assistant",
-            content: [{ type: "tool-call", toolCallId: faleToolCallID, toolName: "discord_getReplyContext", input: {} }],
+            content: [{ type: "tool-call", toolCallId: contextToolCallId, toolName: "discord_getReplyContext", input: {} }],
           },
           {
             role: "tool",
-            content: [{ type: "tool-result", toolCallId: faleToolCallID, toolName: "discord_getReplyContext", output: contextOutput }],
+            content: [{ type: "tool-result", toolCallId: contextToolCallId, toolName: "discord_getReplyContext", output: contextOutput }],
           },
         ],
         prepareStep: ({ stepNumber, steps }) => {

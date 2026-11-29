@@ -1,14 +1,17 @@
 import type { Guild, VoiceState } from "discord.js";
 import { DiscordClient } from "#/integrations/discord.client";
-import { Clock, Context, Effect, Layer } from "effect";
+import { Clock, Context, DateTime, Effect, Layer } from "effect";
 
 const minuteInMs = 60_000;
 
 type VoiceSession = { channelId: string; nextMinuteAt: number };
-type CompletedVoiceMinute = { guild: Guild; userId: string; channelId: string };
+type CompletedVoiceMinute = { guild: Guild; userId: string; channelId: string; completedAt: Date };
 
 // Read a monotonic time in milliseconds so wall clock changes never alter a session:
 const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) => Number(nanos / 1_000_000n));
+
+// Record when a minute is credited, to the second, so a minute saved later keeps its time:
+const currentSecond = Effect.map(DateTime.now, (now) => DateTime.toDateUtc(DateTime.startOf(now, "second")));
 
 export class DiscordVoiceSessions extends Context.Service<DiscordVoiceSessions, {
   /** Start timing the members already in voice in a guild that is not tracked yet */
@@ -23,6 +26,8 @@ export class DiscordVoiceSessions extends Context.Service<DiscordVoiceSessions, 
   readonly update: (oldState: VoiceState, state: VoiceState) => Effect.Effect<void>;
   /** Return and forget every voice minute completed since the previous call */
   readonly takeCompletedMinutes: Effect.Effect<CompletedVoiceMinute[]>;
+  /** Return minutes that could not be saved, so the next call includes them again */
+  readonly restoreCompletedMinutes: (minutes: readonly CompletedVoiceMinute[]) => Effect.Effect<void>;
 }>()("discord-agent/integrations/DiscordVoiceSessions") {
   public static readonly layer = Layer.effect(DiscordVoiceSessions, Effect.gen(function* () {
     const client = yield* DiscordClient;
@@ -74,7 +79,7 @@ export class DiscordVoiceSessions extends Context.Service<DiscordVoiceSessions, 
 
       // Credit a full minute completed just before the member left or switched channels:
       if (previousSession !== undefined && previousSession.nextMinuteAt <= now) {
-        completedMinutes.push({ guild, userId: id, channelId: previousSession.channelId });
+        completedMinutes.push({ guild, userId: id, channelId: previousSession.channelId, completedAt: yield* currentSecond });
       }
     });
 
@@ -82,18 +87,23 @@ export class DiscordVoiceSessions extends Context.Service<DiscordVoiceSessions, 
       // Include minutes completed just before a member left or switched channels:
       const completed = completedMinutes.splice(0);
       const now = yield* monotonicMillis;
+      const completedAt = yield* currentSecond;
       for (const [guildId, sessions] of guildSessions) {
         const guild = client.guilds.cache.get(guildId);
         if (guild?.available !== true) continue;
         for (const [userId, session] of sessions) {
           if (session.nextMinuteAt > now) continue;
           session.nextMinuteAt += minuteInMs;
-          completed.push({ guild, userId, channelId: session.channelId });
+          completed.push({ guild, userId, channelId: session.channelId, completedAt });
         }
       }
       return completed;
     });
 
-    return DiscordVoiceSessions.of({ seedGuild, forgetGuild, disconnectShard, connectShard, update, takeCompletedMinutes });
+    const restoreCompletedMinutes = (minutes: readonly CompletedVoiceMinute[]) => Effect.sync(() => {
+      completedMinutes.push(...minutes);
+    });
+
+    return DiscordVoiceSessions.of({ seedGuild, forgetGuild, disconnectShard, connectShard, update, takeCompletedMinutes, restoreCompletedMinutes });
   }));
 }

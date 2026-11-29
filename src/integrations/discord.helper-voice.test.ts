@@ -65,6 +65,21 @@ describe("DiscordVoiceSessions", () => {
     assert.deepStrictEqual(minutesOf(yield* sessions.takeCompletedMinutes), ["alice@gaming"]);
   }).pipe(Effect.provide(testLayer)));
 
+  it.effect("returns restored minutes with their original completion time", () => Effect.gen(function* () {
+    const sessions = yield* DiscordVoiceSessions;
+    voiceStates.clear();
+    yield* sessions.seedGuild(guild);
+    yield* sessions.update(state("alice", null), state("alice", "general"));
+
+    yield* TestClock.adjust("60 seconds");
+    const completed = yield* sessions.takeCompletedMinutes;
+    yield* sessions.restoreCompletedMinutes(completed);
+    yield* TestClock.adjust("10 seconds");
+    const retried = yield* sessions.takeCompletedMinutes;
+    assert.deepStrictEqual(minutesOf(retried), ["alice@general"]);
+    assert.deepStrictEqual(retried[0]?.completedAt, completed[0]?.completedAt);
+  }).pipe(Effect.provide(testLayer)));
+
   it.effect("stops counting while the shard is disconnected and reseeds members on reconnect", () => Effect.gen(function* () {
     const sessions = yield* DiscordVoiceSessions;
     voiceStates.clear();

@@ -6,6 +6,7 @@ import { Effect, Schema } from "effect";
 
 export const discordApprovalApplyButtonId = "discord-approval:apply";
 export const discordApprovalCancelButtonId = "discord-approval:cancel";
+export const discordApprovalTitle = "Actions Discord";
 
 export const validateDiscordApprovalAction = Effect.fn("validateDiscordApprovalAction")(function* (
   tools: Record<string, AnyDiscordTool>,

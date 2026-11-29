@@ -1,0 +1,11 @@
+# Dependencies are installed in the image:
+**/node_modules
+
+# Environment variables and secrets files:
+**/.env*
+
+# Version control, editors and local agent files:
+.git
+.idea
+.vscode
+.claude

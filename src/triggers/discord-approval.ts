@@ -1,5 +1,5 @@
 import { tryDiscord } from "#/integrations/discord.client";
-import { discordApprovalApplyButtonId, discordApprovalCancelButtonId, executeApprovedDiscordAction } from "#/integrations/discord.helper-approval";
+import { discordApprovalApplyButtonId, discordApprovalCancelButtonId, discordApprovalTitle, executeApprovedDiscordAction } from "#/integrations/discord.helper-approval";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { tableToolWaitingApproval } from "#/tables/tool-waiting-approval.table";
 import { makeDiscordTools } from "#/tools/discord";
@@ -34,16 +34,14 @@ export const discordApprovalTrigger = Effect.all([
       const approvalMessage = yield* tryDiscord(() => message.fetch());
       if (approvalMessage.editedTimestamp !== null) {
         yield* tryDiscord(() => approvalMessage.edit({
-          embeds: [new EmbedBuilder().setTitle("Actions Discord").setDescription("Le message d’approbation a été modifié.").setFooter({ text: "Demande annulée" })],
+          embeds: [new EmbedBuilder().setTitle(discordApprovalTitle).setDescription("Le message d’approbation a été modifié.").setFooter({ text: "Demande annulée" })],
           components: [],
         }));
         return;
       }
-      const embed = new EmbedBuilder(approvalMessage.embeds[0]?.toJSON()).setTitle("Actions Discord").setFields();
-      const description = embed.data.description;
-      if (description !== undefined) {
-        embed.setDescription(description.replace(/^(- 👤 Demande de <@\d+>), en attente de son approbation\n- ⏳ Expire <t:\d+:R>/u, "$1"));
-      }
+
+      // Remove the pending status field before showing the outcome:
+      const embed = new EmbedBuilder(approvalMessage.embeds[0]?.toJSON()).setTitle(discordApprovalTitle).setFields();
       const now = yield* DateTime.now;
       if (approval.expiresAt.getTime() <= DateTime.toEpochMillis(now)) {
         yield* tryDiscord(() => approvalMessage.edit({ embeds: [embed.setFooter({ text: "Demande expirée" })], components: [] }));

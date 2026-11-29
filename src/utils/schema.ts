@@ -11,9 +11,7 @@ const stringFormat = (format: string, isValid: (value: string) => boolean, messa
   Schema.makeFilter((value: string) => isValid(value) || message, { toJsonSchema: () => ({ format }) }),
 );
 
-export const url = stringFormat("uri", (value) => URL.canParse(value), "Invalid URL");
 export const httpUrl = stringFormat("uri", (value) => httpProtocols.has(URL.parse(value)?.protocol ?? ""), "Invalid HTTP(S) URL");
-export const httpsUrl = stringFormat("uri", (value) => URL.parse(value)?.protocol === "https:", "Invalid HTTPS URL");
 export const isoDateTime = stringFormat("date-time", (value) => isoDateTimePattern.test(value) && !Number.isNaN(Date.parse(value)), "Invalid ISO 8601 date-time with an offset");
 export const isoDate = stringFormat("date", (value) => isoDatePattern.test(value) && !Number.isNaN(Date.parse(value)), "Invalid ISO 8601 date");
 
