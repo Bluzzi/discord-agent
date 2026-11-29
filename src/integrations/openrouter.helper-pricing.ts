@@ -1,5 +1,7 @@
 import type { LanguageModelUsage } from "ai";
-import { openRouterSdk } from "#/integrations/openrouter.client";
+import { OpenRouterApiError, OpenRouterSdk, tryOpenRouter } from "#/integrations/openrouter.client";
+import { retryTransient } from "#/utils/retry";
+import { Cache, Context, Duration, Effect, Exit, Layer, Stream } from "effect";
 
 type OpenRouterModelPricing = {
   acceptsImages: boolean;
@@ -13,8 +15,6 @@ type OpenRouterModelPricing = {
   inputCacheWrite: number | undefined;
 };
 
-const pricingByModelId = new Map<string, OpenRouterModelPricing>();
-
 const parsePrice = (value: string | undefined): number | undefined => {
   if (value === undefined) return undefined;
 
@@ -23,59 +23,69 @@ const parsePrice = (value: string | undefined): number | undefined => {
   return Number.isFinite(price) ? price : undefined;
 };
 
-const fetchModelPricing = async (): Promise<void> => {
-  // Retrieve model metadata and rebuild the pricing cache:
-  const pages = await openRouterSdk.models.list();
+export class OpenRouterPricing extends Context.Service<OpenRouterPricing, {
+  readonly acceptsImages: (modelId: string) => Effect.Effect<boolean, OpenRouterApiError>;
+  /** Compute input and output prices (USD) from OpenRouter public pricing (fetched once per model and cached), or undefined when the model pricing is unknown */
+  readonly computeUsagePrices: (modelId: string, usage: LanguageModelUsage) => Effect.Effect<{ inputPrice: number | undefined; outputPrice: number | undefined }, OpenRouterApiError>;
+}>()("discord-agent/integrations/OpenRouterPricing") {
+  public static readonly layer = Layer.effect(OpenRouterPricing, Effect.gen(function* () {
+    const openRouter = yield* OpenRouterSdk;
 
-  pricingByModelId.clear();
+    const loadModelPricing = Effect.fn("OpenRouterPricing.load")(function* (modelId: string) {
+      // Find the model in the paginated model list:
+      const pages = yield* tryOpenRouter(() => openRouter.models.list()).pipe(retryTransient);
+      let pricing: OpenRouterModelPricing | undefined;
+      yield* Stream.fromAsyncIterable(pages, (cause) => new OpenRouterApiError({ cause })).pipe(Stream.runForEach((page) => Effect.sync(() => {
+        const model = page.result.data.find(({ id }) => id === modelId);
+        if (model === undefined) return;
+        const prompt = parsePrice(model.pricing.prompt);
+        const completion = parsePrice(model.pricing.completion);
+        if (prompt === undefined || completion === undefined) return;
 
-  for await (const page of pages) {
-    for (const model of page.result.data) {
-      const prompt = parsePrice(model.pricing.prompt);
-      const completion = parsePrice(model.pricing.completion);
+        pricing = {
+          acceptsImages: model.architecture.inputModalities.includes("image"),
+          prompt,
+          completion,
+          inputCacheRead: parsePrice(model.pricing.inputCacheRead),
+          inputCacheWrite: parsePrice(model.pricing.inputCacheWrite),
+        };
+      })));
+      return pricing;
+    });
 
-      if (prompt === undefined || completion === undefined) continue;
+    // Load the pricing of a model once, share concurrent loads, and retry on the next request after a failure:
+    const pricingByModelId = yield* Cache.makeWith(loadModelPricing, {
+      capacity: 16,
+      timeToLive: (exit) => Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
+    });
 
-      pricingByModelId.set(model.id, {
-        acceptsImages: model.architecture.inputModalities.includes("image"),
-        prompt,
-        completion,
-        inputCacheRead: parsePrice(model.pricing.inputCacheRead),
-        inputCacheWrite: parsePrice(model.pricing.inputCacheWrite),
-      });
-    }
-  }
-};
+    const acceptsImages = Effect.fn("OpenRouterPricing.acceptsImages")(function* (modelId: string) {
+      const pricing = yield* Cache.get(pricingByModelId, modelId);
+      return pricing?.acceptsImages ?? true;
+    });
 
-export const openRouterApi = {
-  acceptsImages: async (modelId: string): Promise<boolean> => {
-    if (pricingByModelId.size === 0) await fetchModelPricing();
-    return pricingByModelId.get(modelId)?.acceptsImages ?? true;
-  },
-  /** Compute input and output prices (USD) from OpenRouter public pricing (fetched once and cached), or undefined when the model pricing is unknown */
-  computeUsagePrices: async (modelId: string, usage: LanguageModelUsage): Promise<{ inputPrice: number | undefined; outputPrice: number | undefined }> => {
-    if (pricingByModelId.size === 0) {
-      await fetchModelPricing();
-    }
+    const computeUsagePrices = Effect.fn("OpenRouterPricing.computeUsagePrices")(function* (modelId: string, usage: LanguageModelUsage) {
+      // Use the pricing for the model reported by the provider:
+      const pricing = yield* Cache.get(pricingByModelId, modelId);
 
-    // Use the pricing for the model reported by the provider:
-    const pricing = pricingByModelId.get(modelId);
+      if (pricing === undefined) {
+        return { inputPrice: undefined, outputPrice: undefined };
+      }
 
-    if (pricing === undefined) {
-      return { inputPrice: undefined, outputPrice: undefined };
-    }
+      // Cache-write tokens are part of the input tokens but priced separately:
+      const cacheWriteTokens = usage.inputTokenDetails.cacheWriteTokens ?? 0;
+      const cacheReadTokens = usage.inputTokenDetails.cacheReadTokens ?? 0;
+      const uncachedTokens = Math.max((usage.inputTokenDetails.noCacheTokens ?? 0) - cacheWriteTokens, 0);
 
-    // Cache-write tokens are part of the input tokens but priced separately:
-    const cacheWriteTokens = usage.inputTokenDetails.cacheWriteTokens ?? 0;
-    const cacheReadTokens = usage.inputTokenDetails.cacheReadTokens ?? 0;
-    const uncachedTokens = Math.max((usage.inputTokenDetails.noCacheTokens ?? 0) - cacheWriteTokens, 0);
+      const inputPrice = uncachedTokens * pricing.prompt
+        + cacheWriteTokens * (pricing.inputCacheWrite ?? pricing.prompt)
+        + cacheReadTokens * (pricing.inputCacheRead ?? pricing.prompt);
 
-    const inputPrice = uncachedTokens * pricing.prompt
-      + cacheWriteTokens * (pricing.inputCacheWrite ?? pricing.prompt)
-      + cacheReadTokens * (pricing.inputCacheRead ?? pricing.prompt);
+      const outputPrice = (usage.outputTokens ?? 0) * pricing.completion;
 
-    const outputPrice = (usage.outputTokens ?? 0) * pricing.completion;
+      return { inputPrice, outputPrice };
+    });
 
-    return { inputPrice, outputPrice };
-  },
-};
+    return OpenRouterPricing.of({ acceptsImages, computeUsagePrices });
+  }));
+}

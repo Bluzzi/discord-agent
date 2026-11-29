@@ -1,43 +1,27 @@
-import { discordClient } from "#/integrations/discord.client";
-import { logger } from "#/utils/logger";
+import type { Scope } from "effect";
+import { DiscordClient, tryDiscord } from "#/integrations/discord.client";
+import { Context, Effect, Layer, RcMap, Schedule } from "effect";
 
-type ChannelTyping = { interval?: ReturnType<typeof setInterval>; count: number };
-const typingByChannel = new Map<string, ChannelTyping>();
+export class DiscordTyping extends Context.Service<DiscordTyping, {
+  /** Show the typing indicator in a channel until the scope closes, shared by concurrent replies */
+  readonly keep: (channelId: string) => Effect.Effect<void, never, Scope.Scope>;
+}>()("discord-agent/integrations/DiscordTyping") {
+  public static readonly layer = Layer.effect(DiscordTyping, Effect.gen(function* () {
+    const client = yield* DiscordClient;
 
-export const channelTypingManager = {
-  add: (channelId: string): void => {
-    // Reuse the active interval for this channel:
-    const typing = typingByChannel.get(channelId);
-    if (typing !== undefined && typing.count > 0) {
-      typing.count += 1;
-      return;
-    }
+    const sendTyping = (channelId: string) => Effect.gen(function* () {
+      const channel = yield* tryDiscord(() => client.channels.fetch(channelId));
+      if (channel?.isSendable() !== true) return;
+      yield* tryDiscord(() => channel.sendTyping());
+    }).pipe(Effect.catch(() => Effect.logWarning(`[Discord channel ${channelId}] Could not send the typing indicator`)));
 
-    // Send typing immediately and refresh it while the interval is active:
-    const activeTyping: ChannelTyping = { count: 1 };
-    const sendTyping = async () => {
-      try {
-        const channel = await discordClient.channels.fetch(channelId);
-        if (typingByChannel.get(channelId) !== activeTyping || channel?.isSendable() !== true) return;
-        await channel.sendTyping();
-      }
-      catch {
-        logger.warn(`[Discord channel ${channelId}] Could not send the typing indicator`);
-      }
-    };
-    activeTyping.interval = setInterval(() => {
-      void sendTyping();
-    }, 8_000).unref();
-    typingByChannel.set(channelId, activeTyping);
-    void sendTyping();
-  },
-  sub: (channelId: string): void => {
-    // Clear the interval when the last reply finishes:
-    const typing = typingByChannel.get(channelId);
-    if (typing === undefined || typing.count === 0) return;
-    typing.count -= 1;
-    if (typing.count > 0) return;
-    clearInterval(typing.interval);
-    typingByChannel.delete(channelId);
-  },
-};
+    // Run one typing loop per channel while at least one reply uses it, and stop it after the last one:
+    const typingLoops = yield* RcMap.make({
+      lookup: (channelId: string) => sendTyping(channelId).pipe(Effect.repeat(Schedule.spaced("8 seconds")), Effect.forkScoped),
+    });
+
+    return DiscordTyping.of({
+      keep: (channelId) => RcMap.get(typingLoops, channelId).pipe(Effect.asVoid),
+    });
+  }));
+}

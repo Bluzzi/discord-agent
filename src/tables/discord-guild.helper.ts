@@ -1,15 +1,18 @@
 import type { Guild } from "discord.js";
-import { postgres } from "#/integrations/postgres.client";
+import { Postgres, PostgresError, tryPostgres } from "#/integrations/postgres.client";
 import { tableDiscordGuild } from "#/tables/discord-guild.table";
 import { sql } from "drizzle-orm";
+import { Effect } from "effect";
 
-export const ensureDiscordGuild = async (guild: Guild): Promise<string> => {
+export const ensureDiscordGuild = Effect.fn("ensureDiscordGuild")(function* (guild: Guild) {
   // Seed the guild and keep its metadata if it already exists:
-  const [row] = await postgres.insert(tableDiscordGuild)
+  const postgres = yield* Postgres;
+  const [row] = yield* tryPostgres(() => postgres.insert(tableDiscordGuild)
     .values({ guildId: guild.id, guildName: guild.name })
     .onConflictDoUpdate({
       target: tableDiscordGuild.guildId,
       set: { updatedAt: sql`${tableDiscordGuild.updatedAt}` },
-    }).returning({ id: tableDiscordGuild.id });
-  return row!.id;
-};
+    }).returning({ id: tableDiscordGuild.id }));
+  if (row === undefined) return yield* new PostgresError({ cause: new Error("Guild upsert returned no row") });
+  return row.id;
+});

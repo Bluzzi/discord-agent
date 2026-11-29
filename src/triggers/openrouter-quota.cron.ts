@@ -1,35 +1,32 @@
 import { OpenRouterError } from "@openrouter/sdk/models/errors";
-import { openRouterSdk } from "#/integrations/openrouter.client";
-import { openRouterQuota, quotaState } from "#/integrations/openrouter.helper-quota";
+import { OpenRouterSdk, tryOpenRouter } from "#/integrations/openrouter.client";
+import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { env } from "#/utils/env";
-import { logger } from "#/utils/logger";
+import { retryTransient } from "#/utils/retry";
 import { trigger } from "#/utils/trigger";
 import dedent from "dedent";
+import { Effect } from "effect";
 
-const usesFreeModel = env.OPENROUTER_MODEL.endsWith(":free") || env.OPENROUTER_MODEL === "openrouter/free";
-
-await trigger.cron({
+export const openRouterQuotaCron = trigger.cron({
   cronName: "openrouter-quota",
   cronPattern: "* * * * *",
-  options: {
-    triggerAtStartup: true,
-  },
-  handler: async () => {
+  triggerAtStartup: true,
+  handler: Effect.gen(function* () {
+    const openRouter = yield* OpenRouterSdk;
+    const quota = yield* OpenRouterQuota;
+    const OPENROUTER_MODEL = yield* env.OPENROUTER_MODEL;
+    const usesFreeModel = OPENROUTER_MODEL.endsWith(":free") || OPENROUTER_MODEL === "openrouter/free";
+
     // Snapshot quota before fetching the key and account limits in parallel:
-    const wasExhausted = openRouterQuota.isExhausted();
-    const [{ data: keyData }, creditsResponse] = await Promise.all([
-      openRouterSdk.apiKeys.getCurrentKeyMetadata(),
-      (async () => {
-        try {
-          return await openRouterSdk.credits.getCredits();
-        }
-        catch (error) {
-          // Treat the account balance as unknown when the key cannot read it:
-          if (error instanceof OpenRouterError && error.statusCode === 403) return undefined;
-          throw error;
-        }
-      })(),
-    ]);
+    const wasExhausted = yield* quota.isExhausted;
+    const [{ data: keyData }, creditsResponse] = yield* Effect.all([
+      tryOpenRouter(() => openRouter.apiKeys.getCurrentKeyMetadata()).pipe(retryTransient),
+      tryOpenRouter(() => openRouter.credits.getCredits()).pipe(
+        retryTransient,
+        // Treat the account balance as unknown when the key cannot read it:
+        Effect.catchIf((error) => error.cause instanceof OpenRouterError && error.cause.statusCode === 403, () => Effect.succeed(undefined)),
+      ),
+    ], { concurrency: "unbounded" });
     const creditsData = creditsResponse?.data;
 
     // Key credit limit reached (limitRemaining is null when the key has no limit):
@@ -39,11 +36,13 @@ await trigger.cron({
     const accountBalanceEmpty = creditsData !== undefined && creditsData.totalCredits > 0 && creditsData.totalUsage >= creditsData.totalCredits;
 
     // Update the shared quota state:
-    quotaState.creditsExhausted = keyLimitReached || accountBalanceEmpty;
-    quotaState.freeDailyExhausted = usesFreeModel && keyData.freeModelDailyRequests.remaining <= 0;
+    yield* quota.update({
+      creditsExhausted: keyLimitReached || accountBalanceEmpty,
+      freeDailyExhausted: usesFreeModel && keyData.freeModelDailyRequests.remaining <= 0,
+    });
 
     // Log only transitions into or out of exhaustion:
-    const nowExhausted = openRouterQuota.isExhausted();
+    const nowExhausted = yield* quota.isExhausted;
 
     if (wasExhausted === nowExhausted) return;
 
@@ -58,10 +57,10 @@ await trigger.cron({
     `;
 
     if (nowExhausted) {
-      logger.warn(`OpenRouter quota exhausted:\n${quotaDetails}`);
+      yield* Effect.logWarning(`OpenRouter quota exhausted:\n${quotaDetails}`);
       return;
     }
 
-    logger.info(`OpenRouter quota recovered:\n${quotaDetails}`);
-  },
+    yield* Effect.logInfo(`OpenRouter quota recovered:\n${quotaDetails}`);
+  }),
 });

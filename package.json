@@ -6,31 +6,31 @@
     "db:migration:create": "drizzle-kit generate",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "ts:check": "tsc --noEmit"
+    "ts:check": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.113",
+    "@effect/platform-node": "4.1.6",
     "@mozilla/readability": "0.6.0",
     "@openrouter/ai-sdk-provider": "^3.1.0",
     "@openrouter/sdk": "^1.5.110",
     "ai": "^7.0.168",
-    "croner": "^11.0.0",
-    "dayjs": "^1.11.23",
     "dedent": "^1.7.2",
     "discord.js": "^14.28.1",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
+    "effect": "4.1.6",
     "exa-js": "2.29.0",
     "jsdom": "29.1.1",
     "octokit": "^5.0.5",
     "pg": "^8.23.1",
     "railway": "^3.17.0",
     "turndown": "7.2.5",
-    "winston": "^3.19.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@bluzzi/eslint-config": "^2.4.2",
+    "@effect/vitest": "4.1.6",
     "@swc-node/register": "^1.12.1",
     "@types/jsdom": "30.0.0",
     "@types/node": "^26.6.6",
@@ -40,6 +40,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.14.0",
     "nodemon": "^3.1.14",
-    "typescript": "npm:@typescript/typescript6@^6.0.2"
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "5.1.2"
   }
 }
