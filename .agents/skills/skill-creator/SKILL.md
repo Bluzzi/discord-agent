@@ -31,6 +31,6 @@ A skill is an on-demand instruction file the agent loads when its `description` 
 ## Constraints
 
 - Never create a skill for something an `AGENTS.md` already covers as always-loaded context; conversely, a step-by-step procedure never belongs in an `AGENTS.md`.
-- Every "Reference implementations" entry MUST be verified against the repository (the file exists and uses the documented pattern).
-- When a referenced file moves or is renamed, update every skill referencing it (grep `.agents/`, `.opencode/` and the `AGENTS.md` files for the old path).
+- Every file path, symbol and code example in a skill MUST be verified against the repository (the file exists and uses the documented pattern).
+- When a referenced file moves or is renamed, update every skill referencing it (grep `.agents/` and the `AGENTS.md` files for the old path).
 - NEVER add a skill link or loading instruction to an `AGENTS.md` file. Every skill MUST define its full loading trigger in its own description.

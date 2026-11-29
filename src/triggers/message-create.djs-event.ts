@@ -21,9 +21,8 @@ import { makeWebTools } from "#/tools/web";
 import { toAiTools } from "#/utils/ai-tool";
 import { formatFrenchDateTime } from "#/utils/day";
 import { env } from "#/utils/env";
-import { randomCode } from "#/utils/random";
 import { trigger } from "#/utils/trigger";
-import { stepCountIs, streamText, type ToolResultPart } from "ai";
+import { stepCountIs, type StepResult, streamText, type ToolResultPart, type ToolSet } from "ai";
 import dedent from "dedent";
 import { MessageType, PermissionFlagsBits } from "discord.js";
 import { Clock, DateTime, Effect, Schema, Stream } from "effect";
@@ -54,7 +53,7 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
   yield* (yield* DiscordTyping).keep(message.channelId);
 
   // Identify the reply in logs and handle exhausted quota:
-  yield* Effect.annotateLogsScoped({ "Discord reply": randomCode() });
+  yield* Effect.annotateLogsScoped({ "Discord reply": randomUUID().slice(0, 8) });
   const startedAt = yield* Clock.currentTimeMillis;
 
   yield* Effect.logInfo(`Reply started for message ${message.id} from @${message.author.username}`);
@@ -67,13 +66,21 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
     return;
   }
 
-  // Fetch the target message and its history without including later messages:
-  const previousMessages = yield* tryDiscord(() => message.channel.messages.fetch({ limit: 10, before: message.id }));
+  // Fetch the target message and, when the requester can read it, its history without later messages:
   const canReadHistory = getDiscordChannelPermissions(message.member, message.channel)
     .has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]);
 
   const messages = [message];
-  if (canReadHistory) messages.push(...previousMessages.values());
+  if (canReadHistory) messages.push(...(yield* tryDiscord(() => message.channel.messages.fetch({ limit: 10, before: message.id }))).values());
+
+  // Include the message the target replies to, even when it is older than the history:
+  const repliedMessageId = message.type === MessageType.Reply ? message.reference?.messageId : undefined;
+  if (repliedMessageId !== undefined && !messages.some(({ id }) => id === repliedMessageId)) {
+    const repliedMessage = yield* tryDiscord(() => message.fetchReference()).pipe(
+      Effect.catch(() => Effect.logWarning(`Could not fetch the replied message ${repliedMessageId}`).pipe(Effect.as(null))),
+    );
+    if (repliedMessage !== null) messages.push(repliedMessage);
+  }
   messages.sort((a, b) => a.createdTimestamp - b.createdTimestamp);
 
   // Prepare the channel and target references for the AI context:
@@ -85,6 +92,7 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
     content: element.content,
     isSelf: element.author.id === DISCORD_BOT_ID,
     isTarget: element.id === message.id,
+    repliesToMessageId: element.type === MessageType.Reply ? element.reference?.messageId ?? null : null,
     createdAt: element.createdAt.toISOString(),
     attachments: element.attachments.map((attachment) => ({
       id: attachment.id,
@@ -125,6 +133,36 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
 
   // Log from the AI SDK callbacks with this reply's annotations:
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+  const sentReplies: string[] = [];
+  const completedSteps: StepResult<ToolSet>[] = [];
+
+  // Log the reply and save the usage of completed steps, even when the reply fails or is interrupted:
+  yield* Effect.addFinalizer(() => Effect.gen(function* () {
+    const replied = completedSteps.some((step) => step.toolResults.some(({ toolName }) => isReplyTool(toolName)));
+    if (!replied) yield* Effect.logWarning(`No reply was sent in ${String(completedSteps.length)} steps`);
+
+    const usage = aiUsage.sum(completedSteps.map((step) => step.usage));
+    yield* Effect.logInfo(`Context: ${aiUsage.formatTokens(usage)}`);
+    yield* Effect.logInfo(`Reply: ${sentReplies.length ? JSON.stringify(sentReplies.join("\n")) : "(none)"}`);
+    yield* Effect.logInfo(`Reply finished in ${String((yield* Clock.currentTimeMillis) - startedAt)}ms`);
+
+    // Price the observed model usage and persist it:
+    const modelUsed = completedSteps.at(-1)?.model.modelId;
+    if (modelUsed === undefined) return;
+    const prices = yield* (yield* OpenRouterPricing).computeUsagePrices(modelUsed, usage);
+    const postgres = yield* Postgres;
+    yield* tryPostgres(() => postgres.insert(tableModelUsage).values({
+      cause: "reply_to_message",
+      stepCount: completedSteps.length,
+      inputTokenCount: usage.inputTokens ?? 0,
+      outputTokenCount: usage.outputTokens ?? 0,
+      inputPrice: prices.inputPrice,
+      outputPrice: prices.outputPrice,
+      modelUsed,
+    }));
+  }).pipe(Effect.catch((error) => reportError(error, "Model usage not saved"))));
+
+  // Abort the generation when the reply ends or is interrupted:
   const abortController = new AbortController();
   yield* Effect.addFinalizer(() => Effect.sync(() => abortController.abort()));
 
@@ -195,16 +233,15 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
       );
       runSync(Effect.logInfo(`Tool ${toolCall.toolName} ${JSON.stringify(loggedInput)}`));
     },
-    onStepEnd: ({ stepNumber, text }) => {
-      if (text) runSync(Effect.logInfo(`Step ${String(stepNumber + 1)} text: ${text}`));
+    onStepEnd: (step) => {
+      completedSteps.push(step);
+      if (step.text) runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} text: ${step.text}`));
     },
     // Let the Discord handler record stream errors:
     onError: () => undefined,
   });
 
   // Consume stream results and collect the replies:
-  const sentReplies: string[] = [];
-
   yield* Stream.fromAsyncIterable(result.stream, (cause) => new ReplyStreamError({ message: "Reply stream failed", cause })).pipe(Stream.runForEach((part) => Effect.gen(function* () {
     if (part.type === "error") {
       return yield* new ReplyStreamError({ message: "Reply stream failed", cause: part.error });
@@ -224,41 +261,6 @@ const handleDiscordReply = Effect.fn("handleDiscordReply")(function* (message: M
       sentReplies.push(input.content);
     }
   })));
-
-  // Log the reply and save usage for all steps:
-  const durationMs = (yield* Clock.currentTimeMillis) - startedAt;
-  const [steps, usage] = yield* Effect.all([
-    Effect.tryPromise({ try: () => result.steps, catch: (cause) => new ReplyStreamError({ message: "Reply steps failed", cause }) }),
-    Effect.tryPromise({ try: () => result.usage, catch: (cause) => new ReplyStreamError({ message: "Reply usage failed", cause }) }),
-  ], { concurrency: "unbounded" });
-
-  const replied = steps.some((step) => step.toolResults.some(({ toolName }) => isReplyTool(toolName)));
-  if (!replied) {
-    yield* Effect.logWarning(`No reply was sent in ${String(steps.length)} steps`);
-  }
-
-  yield* Effect.logInfo(`Context: ${aiUsage.formatTokens(usage)}`);
-  yield* Effect.logInfo(`Reply: ${sentReplies.length ? JSON.stringify(sentReplies.join("\n")) : "(none)"}`);
-  yield* Effect.logInfo(`Reply finished in ${String(durationMs)}ms`);
-
-  // Price the observed model usage and persist it:
-  const modelUsed = steps.at(-1)?.model.modelId;
-  if (modelUsed === undefined) {
-    return yield* new ReplyStreamError({ message: "Cannot resolve the used model: no step available", cause: undefined });
-  }
-
-  const prices = yield* (yield* OpenRouterPricing).computeUsagePrices(modelUsed, usage);
-
-  const postgres = yield* Postgres;
-  yield* tryPostgres(() => postgres.insert(tableModelUsage).values({
-    cause: "reply_to_message",
-    stepCount: steps.length,
-    inputTokenCount: usage.inputTokens ?? 0,
-    outputTokenCount: usage.outputTokens ?? 0,
-    inputPrice: prices.inputPrice,
-    outputPrice: prices.outputPrice,
-    modelUsed,
-  }));
 }, Effect.scoped);
 
 export const messageCreateTrigger = trigger.discordEvent({

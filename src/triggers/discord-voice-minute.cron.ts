@@ -8,7 +8,7 @@ import { Effect } from "effect";
 
 export const discordVoiceMinuteCron = trigger.cron({
   cronName: "discord-voice-minute",
-  cronPattern: "* * * * * *",
+  cronPattern: "*/10 * * * * *",
   triggerAtStartup: false,
   handler: Effect.gen(function* () {
     const postgres = yield* Postgres;

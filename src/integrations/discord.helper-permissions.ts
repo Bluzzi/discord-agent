@@ -124,10 +124,6 @@ type ToolsByPermission = Partial<Record<keyof typeof permissionFlags | "Everyone
 const guildToolsByPermission = {
   Everyone: [
     "discord_getGuildInfo",
-    "discord_listGuildMembers",
-    "discord_searchGuildMembers",
-    "discord_getGuildMember",
-    "discord_getGuildMemberPermissions",
     "discord_getGuildRolePermissions",
     "discord_getMembers",
     "discord_getMemberInfo",
@@ -143,7 +139,6 @@ const guildToolsByPermission = {
     "discord_getGuildSticker",
     "discord_getGuildStickers",
     "discord_getGuildEvents",
-    "discord_getUserInfo",
     "discord_getInvite",
     "discord_getSticker",
   ],
@@ -168,13 +163,10 @@ const guildToolsByPermission = {
   ManageNicknames: ["discord_renameMember"],
   ManageRoles: [
     "discord_createRole",
-    "discord_setMemberRoles",
+    "discord_updateMemberRoles",
     "discord_editRole",
     "discord_deleteRole",
-    "discord_changeRolePosition",
     "discord_reorderRoles",
-    "discord_addRoleToMember",
-    "discord_removeRoleFromMember",
   ],
   ManageWebhooks: ["discord_getGuildWebhooks"],
   ModerateMembers: ["discord_timeoutMember", "discord_removeMemberTimeout"],
@@ -183,7 +175,6 @@ const guildToolsByPermission = {
 
 const channelToolsByPermission = {
   Everyone: [
-    "discord_getChannelInfo",
     "discord_getChannelDetails",
     "discord_getChannelMemberPermissions",
     "discord_getChannelRolePermissions",
@@ -191,7 +182,7 @@ const channelToolsByPermission = {
   Administrator: ["discord_deleteChannelPermission"],
   CreateInstantInvite: ["discord_createInvite"],
   CreatePrivateThreads: ["discord_createPrivateThread"],
-  ManageChannels: ["discord_setChannelTopic", "discord_getChannelInvites"],
+  ManageChannels: ["discord_getChannelInvites"],
   ManageMessages: [
     "discord_deleteMessage",
     "discord_bulkDeleteMessages",
@@ -207,7 +198,6 @@ const channelToolsByPermission = {
     "discord_getMessage",
     "discord_getChannelMessages",
     "discord_getPinnedMessages",
-    "discord_getReactions",
     "discord_getReactionUsers",
     "discord_getPollVoters",
   ],
@@ -222,19 +212,10 @@ const additionalChecks: Partial<Record<ToolName, Check>> = {
       if (isPresent(settings[field])) yield* checkChannel(member, settings[field], 0n);
     }
   }),
-  discord_getUserInfo: ({ userId }, member) => Effect.gen(function* () {
-    const targetId = yield* parseId(userId);
-    yield* tryDiscord(() => member.guild.members.fetch(targetId));
-  }),
-  discord_setMemberRoles: ({ userId, body }, member) => Effect.gen(function* () {
+  discord_updateMemberRoles: ({ userId, addRoleIds, removeRoleIds }, member) => Effect.gen(function* () {
     yield* checkMemberHierarchy(member, userId);
-    const targetId = yield* parseId(userId);
-    const target = yield* tryDiscord(() => member.guild.members.fetch(targetId));
-    const roles = yield* parseIds((yield* parseObject(body)).roles);
-    for (const roleId of new Set([...roles, ...target.roles.cache.keys()])) {
-      if (roleId !== member.guild.id && roles.includes(roleId) !== target.roles.cache.has(roleId)) {
-        yield* checkRoleHierarchy(member, roleId);
-      }
+    for (const roleId of new Set([...yield* parseIds(addRoleIds ?? []), ...yield* parseIds(removeRoleIds ?? [])])) {
+      yield* checkRoleHierarchy(member, roleId);
     }
   }),
   discord_renameMember: checkModerationTarget,
@@ -256,17 +237,8 @@ const additionalChecks: Partial<Record<ToolName, Check>> = {
     yield* checkRolePermissions(member, (yield* parseObject(body)).permissions);
   }),
   discord_deleteRole: ({ roleId }, member) => checkRoleHierarchy(member, roleId),
-  discord_changeRolePosition: ({ roleId, position }, member) => checkRoleHierarchy(member, roleId, position),
   discord_reorderRoles: ({ body }, member) => Effect.gen(function* () {
     for (const role of yield* parseObjects(body)) yield* checkRoleHierarchy(member, role.id, role.position);
-  }),
-  discord_addRoleToMember: ({ memberId, roleId }, member) => Effect.gen(function* () {
-    yield* checkMemberHierarchy(member, memberId);
-    yield* checkRoleHierarchy(member, roleId);
-  }),
-  discord_removeRoleFromMember: ({ memberId, roleId }, member) => Effect.gen(function* () {
-    yield* checkMemberHierarchy(member, memberId);
-    yield* checkRoleHierarchy(member, roleId);
   }),
   discord_getInvite: ({ code }, member) => Effect.gen(function* () {
     const client = yield* DiscordClient;
@@ -295,7 +267,6 @@ const specificRules = {
   })),
   discord_getPruneCount: guild(permissionFlags.ManageGuild | permissionFlags.KickMembers),
 
-  discord_renameChannel: manageChannel(),
   discord_editChannel: manageChannel(({ body, channelId }, member) => Effect.gen(function* () {
     const settings = yield* parseObject(body);
     if (isPresent(settings.parent_id)) yield* checkChannel(member, settings.parent_id, permissionFlags.ManageChannels);
@@ -350,17 +321,23 @@ const specificRules = {
       yield* Effect.forEach(channels, (channelId) => checkChannel(member, channelId, permissionFlags.ReadMessageHistory), { concurrency: "unbounded", discard: true });
     }),
   },
-  discord_sendEmbed: channel(permissionFlags.SendMessages | permissionFlags.EmbedLinks, (input) => input.channelId, ({ userId }) => Effect.gen(function* () {
-    if (userId !== undefined) return yield* denied();
+  discord_sendEmbed: channel(permissionFlags.SendMessages | permissionFlags.EmbedLinks),
+  // Require the permissions of the message parts that are actually sent:
+  discord_sendRichMessage: channel(permissionFlags.SendMessages, (input) => input.channelId, ({ channelId, body }, member) => Effect.gen(function* () {
+    const message = yield* parseObject(body);
+    const permission = (message.embeds === undefined ? 0n : permissionFlags.EmbedLinks)
+      | (message.files === undefined ? 0n : permissionFlags.AttachFiles)
+      | (message.tts === true ? permissionFlags.SendTTSMessages : 0n)
+      | (message.sticker_ids === undefined ? 0n : permissionFlags.UseExternalStickers);
+    yield* checkChannel(member, channelId, permissionFlags.SendMessages | permission);
   })),
-  discord_sendFile: channel(permissionFlags.SendMessages | permissionFlags.AttachFiles),
-  discord_sendRichMessage: channel(permissionFlags.SendMessages | permissionFlags.EmbedLinks | permissionFlags.AttachFiles | permissionFlags.SendTTSMessages | permissionFlags.UseExternalStickers),
-  discord_editRichMessage: channel(permissionFlags.SendMessages | permissionFlags.ManageMessages | permissionFlags.EmbedLinks | permissionFlags.AttachFiles),
+  discord_editRichMessage: channel(permissionFlags.SendMessages | permissionFlags.ManageMessages, (input) => input.channelId, ({ channelId, body }, member) => Effect.gen(function* () {
+    if ((yield* parseObject(body)).embeds !== undefined) yield* checkChannel(member, channelId, permissionFlags.EmbedLinks);
+  })),
   discord_forwardMessage: channel(permissionFlags.ReadMessageHistory, (input) => input.channelId, ({ toChannelId }, member) => Effect.gen(function* () {
     yield* checkChannel(member, toChannelId, permissionFlags.SendMessages);
   })),
   discord_crosspostMessage: channel(permissionFlags.SendMessages | permissionFlags.ManageMessages),
-  discord_editMessage: channel(permissionFlags.SendMessages | permissionFlags.ManageMessages),
   discord_addReaction: channel(permissionFlags.AddReactions | permissionFlags.ReadMessageHistory),
   discord_createPoll: channel(permissionFlags.SendMessages | permissionFlags.SendPolls),
 

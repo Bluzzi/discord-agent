@@ -124,6 +124,15 @@ export const splitDiscordMessage = (text: string, { prefixContinuations = false 
 // Neutralize mass mentions in outgoing messages:
 export const sanitizeDiscordMessage = (text: string): string => text.replace(/@(everyone|here)/giu, "@{$1}");
 
+/**
+ * Allow user mentions and only the role mentions that any member can send, so the bot's own
+ * Mention Everyone permission never pings a non-mentionable role. Discord accepts up to 100 role IDs.
+ */
+export const getDiscordAllowedMentions = (guild: Guild | null | undefined) => ({
+  parse: ["users" as const],
+  roles: guild === null || guild === undefined ? [] : [...guild.roles.cache.filter((role) => role.mentionable).keys()].slice(0, 100),
+});
+
 export const getDiscordChannelPermissions = (member: GuildMember, channel: GuildBasedChannel) => {
   // Resolve effective permissions and apply communication restrictions:
   const effective = new PermissionsBitField(channel.permissionsFor(member.id)?.bitfield);

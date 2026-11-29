@@ -1,7 +1,7 @@
 import { eslintConfig } from "@bluzzi/eslint-config";
 
 export default eslintConfig({}, {
-  files: ["src/**/*.ts", "test/**/*.ts"],
+  files: ["src/**/*.ts"],
   rules: {
     // Allow Effect generators and callbacks that forward SDK promises:
     "func-names": ["error", "always", { generators: "never" }],

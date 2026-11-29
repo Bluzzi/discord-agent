@@ -3,7 +3,7 @@ import type { GuildMember, SendableChannels } from "discord.js";
 import { tryDiscord } from "#/integrations/discord.client";
 import { executeApprovedDiscordAction, validateDiscordApprovalAction } from "#/integrations/discord.helper-permissions";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
-import { tableWaitingApproval } from "#/tables/waiting-approval.table";
+import { tableToolWaitingApproval } from "#/tables/tool-waiting-approval.table";
 import { makeDiscordTools } from "#/tools/discord";
 import { trigger } from "#/utils/trigger";
 import dedent from "dedent";
@@ -52,7 +52,7 @@ export const requestDiscordApproval = Effect.fn("requestDiscordApproval")(functi
   );
 
   // Remove expired requests and send the new approval message:
-  yield* tryPostgres(() => postgres.delete(tableWaitingApproval).where(lt(tableWaitingApproval.expiresAt, now)));
+  yield* tryPostgres(() => postgres.delete(tableToolWaitingApproval).where(lt(tableToolWaitingApproval.expiresAt, now)));
   const message = yield* tryDiscord(() => channel.send({
     embeds: [embed],
     components: [buttons],
@@ -61,7 +61,7 @@ export const requestDiscordApproval = Effect.fn("requestDiscordApproval")(functi
   }));
 
   // Save the request or remove the message if it cannot be approved:
-  yield* tryPostgres(() => postgres.insert(tableWaitingApproval).values({
+  yield* tryPostgres(() => postgres.insert(tableToolWaitingApproval).values({
     requesterMember: requester.id,
     validatingMessageId: message.id,
     channelId: channel.id,
@@ -88,10 +88,10 @@ export const interactionCreateTrigger = trigger.discordEvent({
     // Claim the request once and only for its author:
     const postgres = yield* Postgres;
     yield* tryDiscord(() => interaction.deferUpdate());
-    const [approval] = yield* tryPostgres(() => postgres.delete(tableWaitingApproval).where(and(
-      eq(tableWaitingApproval.validatingMessageId, message.id),
-      eq(tableWaitingApproval.channelId, message.channelId),
-      eq(tableWaitingApproval.requesterMember, user.id),
+    const [approval] = yield* tryPostgres(() => postgres.delete(tableToolWaitingApproval).where(and(
+      eq(tableToolWaitingApproval.validatingMessageId, message.id),
+      eq(tableToolWaitingApproval.channelId, message.channelId),
+      eq(tableToolWaitingApproval.requesterMember, user.id),
     )).returning());
     if (approval === undefined) {
       yield* tryDiscord(() => interaction.followUp({ content: "Cette demande est indisponible ou vous n’en êtes pas l’auteur.", flags: MessageFlags.Ephemeral }));

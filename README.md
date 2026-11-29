@@ -10,12 +10,15 @@ Discord Agent is a conversational bot. Mention it or reply to it to get a concis
 - 🔍 Get code reviews with concrete findings and suggested fixes.
 - 💻 Run code in a virtual machine.
 - 🖼️ Read and analyze images shared in Discord.
+- 🎙️ Get the voice time of server members per day.
 
 ## Architecture
 
-Discord events trigger replies and handle approval buttons. The OpenRouter model reads recent conversation context and calls tools for Discord, web search, and GitHub. The bot checks permissions and waits for the requester’s approval before applying server changes. A scheduled job refreshes the OpenRouter quota, and PostgreSQL stores pending approvals, model usage, and reply errors.
+Discord events trigger replies and handle approval buttons. The OpenRouter model reads recent conversation context and calls tools for Discord, voice metrics, files, the sandbox, web search, and GitHub. The bot checks permissions and waits for the requester’s approval before applying server changes.
 
-The tool loop can read conversation context, perform Discord actions, propose Discord changes for approval, search the web and read pages, and search GitHub and read repositories. The model uses each result to decide what to do next. It replies when the request is handled or the step limit is reached, then the bot records usage.
+Other Discord events keep a copy of the servers in PostgreSQL: guilds, categories, channels, threads, members, and messages with their edits. A scheduled job records each minute members spend in voice channels, and another refreshes the OpenRouter quota. PostgreSQL also stores pending approvals, model usage, and reported errors.
+
+The tool loop can read conversation context, perform Discord actions, propose Discord changes for approval, read voice metrics, read attachments, run commands in a sandbox, search the web and read pages, and search GitHub and read repositories. The model uses each result to decide what to do next. It replies when the request is handled or the step limit is reached, then the bot records usage, including when the reply fails.
 
 ### Message flow
 
@@ -48,7 +51,7 @@ sequenceDiagram
 
 Railway hosts the Discord Agent application and its PostgreSQL database. The application connects to the Discord and GitHub APIs, Exa for web search, and OpenRouter for LLM inference.
 
-The bot creates [Railway Sandboxes](https://railway.com/sandboxes) on demand to run shell commands in isolated Linux VMs. It can copy Discord attachments into a sandbox, process them, and attach generated files to Discord messages. Sandboxes expire after five minutes of inactivity and can also be destroyed explicitly. See the [Railway Sandboxes documentation](https://docs.railway.com/sandboxes) and [the bot's sandbox tools](src/tools/railway.ts).
+The bot creates [Railway Sandboxes](https://railway.com/sandboxes) on demand to run shell commands in isolated Linux VMs. It can copy Discord attachments into a sandbox, process them, and attach generated files to Discord messages. Each reply destroys the sandboxes it created when it ends, and an idle sandbox expires after five minutes. See the [Railway Sandboxes documentation](https://docs.railway.com/sandboxes) and [the bot's sandbox tools](src/tools/sandbox.ts).
 
 ```mermaid
 architecture-beta

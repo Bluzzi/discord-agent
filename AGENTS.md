@@ -4,6 +4,15 @@ Discord Agent is a conversational bot. Mention it to get a concise answer that f
 
 Consult [README.md](README.md) for details about the bot's features and service architecture, including cloud infrastructure and external services.
 
+## Skills for Claude agents
+
+The project skills live in `.agents/skills/`. Claude Code only discovers skills in `.claude/skills/`. If you are a Claude agent and `.claude/skills` does not exist, link it to `.agents/skills` before starting the task, then tell the user that the skills will load in the next session:
+
+- macOS and Linux: `mkdir -p .claude && ln -s ../.agents/skills .claude/skills`
+- Windows (PowerShell, a directory junction needs no administrator rights): `New-Item -ItemType Directory -Force .claude; New-Item -ItemType Junction -Path .claude\skills -Target "$PWD\.agents\skills"`
+
+`.gitignore` excludes `.claude/skills`, so the link stays local. Never commit it, and never copy the skills instead of linking them.
+
 ## Learning more about Effect
 
 This repository uses the Effect Typescript library.

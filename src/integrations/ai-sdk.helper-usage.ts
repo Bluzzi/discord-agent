@@ -1,40 +1,37 @@
 import type { LanguageModelUsage } from "ai";
 
-type AiToolCall = {
-  toolName: string;
-};
-
-type AiContentPart = {
-  type: string;
-  toolName?: string;
-};
-
-const formatToolNameCounts = (toolNames: readonly string[]): string => {
-  // Count repeated tools while preserving first-use order:
-  const counts = new Map<string, number>();
-
-  for (const toolName of toolNames) {
-    counts.set(toolName, (counts.get(toolName) ?? 0) + 1);
-  }
-
-  return [...counts.entries()].map(([toolName, count]) => count > 1 ? `${toolName} ×${String(count)}` : toolName).join(", ") || "none";
-};
-
 const formatTokenCount = (tokens: number | undefined, details: readonly string[]): string => {
   const tokenCount = tokens === undefined ? "n/a" : String(tokens);
 
   return `${tokenCount}${details.length > 0 ? ` (${details.join(", ")})` : ""}`;
 };
 
-export const aiUsage = {
-  /** Format the number of calls per tool across all steps: "discord_getReplyContext, discord_sendMessage" */
-  formatToolCalls: (toolCalls: readonly AiToolCall[]): string => {
-    return formatToolNameCounts(toolCalls.map((toolCall) => toolCall.toolName));
-  },
+// Keep a count unknown only when every step left it unknown:
+const addTokens = (total: number | undefined, tokens: number | undefined) => total === undefined && tokens === undefined ? undefined : (total ?? 0) + (tokens ?? 0);
 
-  /** Format the number of errors per tool across all steps: "getNews ×2" */
-  formatToolErrors: (content: readonly AiContentPart[]): string => {
-    return formatToolNameCounts(content.flatMap((part) => part.type === "tool-error" && part.toolName !== undefined ? [part.toolName] : []));
+export const aiUsage = {
+  /** Add the usage of several steps */
+  sum: (usages: readonly LanguageModelUsage[]): LanguageModelUsage => {
+    const total: LanguageModelUsage = {
+      inputTokens: undefined,
+      inputTokenDetails: { noCacheTokens: undefined, cacheReadTokens: undefined, cacheWriteTokens: undefined },
+      outputTokens: undefined,
+      outputTokenDetails: { textTokens: undefined, reasoningTokens: undefined },
+      totalTokens: undefined,
+    };
+
+    for (const usage of usages) {
+      total.inputTokens = addTokens(total.inputTokens, usage.inputTokens);
+      total.inputTokenDetails.noCacheTokens = addTokens(total.inputTokenDetails.noCacheTokens, usage.inputTokenDetails.noCacheTokens);
+      total.inputTokenDetails.cacheReadTokens = addTokens(total.inputTokenDetails.cacheReadTokens, usage.inputTokenDetails.cacheReadTokens);
+      total.inputTokenDetails.cacheWriteTokens = addTokens(total.inputTokenDetails.cacheWriteTokens, usage.inputTokenDetails.cacheWriteTokens);
+      total.outputTokens = addTokens(total.outputTokens, usage.outputTokens);
+      total.outputTokenDetails.textTokens = addTokens(total.outputTokenDetails.textTokens, usage.outputTokenDetails.textTokens);
+      total.outputTokenDetails.reasoningTokens = addTokens(total.outputTokenDetails.reasoningTokens, usage.outputTokenDetails.reasoningTokens);
+      total.totalTokens = addTokens(total.totalTokens, usage.totalTokens);
+    }
+
+    return total;
   },
 
   /** Format token usage: "15320 input tokens (11200 cached) | 245 output tokens (31 reasoning)" */
