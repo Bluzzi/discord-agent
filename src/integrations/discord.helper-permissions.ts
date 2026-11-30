@@ -183,7 +183,7 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
     if (tool === undefined) continue;
 
     messageTools[name] = {
-      description: tool.description,
+      description: tool.approval === null ? tool.description : `${tool.description} Runs only if the author of the target message approves it.`,
       inputSchema: getDiscordReplyToolInputSchema(tool),
       execute: (input: Record<string, unknown>, options: ToolExecutionOptions) => Effect.gen(function* () {
         // Restrict replies and attachments to the originating conversation:
@@ -228,12 +228,12 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
         })).pipe(Effect.option, Effect.onInterrupt(() => closeApproval("Demande interrompue")));
         if (Option.isNone(click)) {
           yield* closeApproval("Demande expirée");
-          return { status: "not_executed", reason: "The requester did not approve the action within one minute" };
+          return { status: "not_approved", reason: `<@${requester.id}> (the author of the target message) did not answer the approval request within one minute, so the action was not executed.` };
         }
         if (click.value.customId === cancelButtonId) {
           yield* tryDiscord(() => click.value.deferUpdate()).pipe(Effect.ignore);
           yield* closeApproval("Demande annulée");
-          return { status: "not_executed", reason: "The requester cancelled the action" };
+          return { status: "refused", reason: `<@${requester.id}> (the author of the target message) refused this action in the approval request, so it was not executed. Do not retry it.` };
         }
 
         // Recheck the current permissions of the requester, then run the approved action:
