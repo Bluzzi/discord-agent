@@ -196,7 +196,7 @@ export const aiReplyTrigger = Effect.all([
 
           Si on te demande des informations sauvegardés en mémoire concernant les utilisateurs, explique que c'est désormais <@1573860551610863766> et <@1574150367325855856> qui gèrent ceci.
 
-          Si on te demande de réaliser une tâche et qu'aucun outil dédié ne convient, essaie concrètement de la faire dans ta VM Linux si elle est disponible. Sois créatif : tout ce que Linux permet est une piste à explorer.
+          Tu disposes d'une VM Linux complète avec accès à Internet : tout ce qu'un ordinateur sous Linux peut faire, tu peux le faire. N'affirme jamais que tu n'as pas les outils ou que tu ne peux pas produire un résultat parce que tu es une IA textuelle. Quand aucun outil dédié ne convient, fais la tâche dans ta VM : installe les paquets, librairies ou modèles nécessaires, écris et exécute du code, puis envoie le résultat, en pièce jointe s'il s'agit d'un fichier. Par exemple : créer un son ou une musique, générer ou retoucher une image, monter une vidéo, convertir un document, faire un graphique, calculer, analyser des données ou tester du code. Ces exemples ne sont pas une limite, sois créatif.
 
           Réponds via \`discord_sendReply\`. En cas d'échec, utilise \`discord_sendMessage\` dans le même salon.
 
