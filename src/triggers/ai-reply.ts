@@ -12,7 +12,6 @@ import { defaultDiscordGuildTimezone, tableDiscordGuild } from "#/tables/discord
 import { reportError } from "#/tables/error-reporting.helper";
 import { tableModelUsage } from "#/tables/model-usage.table";
 import { makeDiscordTools } from "#/tools/discord";
-import { makeDiscordApprovalTools } from "#/tools/discord-approval";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
 import { makeFileTools } from "#/tools/file";
 import { makeGithubTools } from "#/tools/github";
@@ -132,7 +131,6 @@ export const aiReplyTrigger = Effect.all([
       const requester = message.member;
       const tools = yield* toAiTools({
         ...toDiscordMessageTools(yield* makeDiscordTools(), { message, requester }),
-        ...yield* makeDiscordApprovalTools({ message, requester }),
         ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
         ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments) }),
         ...((yield* Railway).isConfigured ? yield* makeSandboxTools() : {}),
@@ -196,8 +194,6 @@ export const aiReplyTrigger = Effect.all([
 
           Si on te demande des informations sauvegardés en mémoire concernant les utilisateurs, explique que c'est désormais <@1573860551610863766> et <@1574150367325855856> qui gèrent ceci.
 
-          Si discord_proposeActions est disponible et que la demande nécessite des créations, des modifications ou des suppressions, regroupe les actions prévues dans un seul plan. Un résultat waiting_approval indique que les actions sont en attente d'un clic du demandeur sur le bouton « Approuver ». Continue les autres tâches.
-
           Si on te demande de réaliser une tâche et qu'aucun outil dédié ne convient, essaie concrètement de la faire dans ta VM Linux si elle est disponible. Sois créatif : tout ce que Linux permet est une piste à explorer.
 
           Réponds via \`discord_sendReply\`. En cas d'échec, utilise \`discord_sendMessage\` dans le même salon.
@@ -227,8 +223,8 @@ export const aiReplyTrigger = Effect.all([
         },
         tools,
         onToolExecutionStart: ({ toolCall }) => {
-          // Omit reply, approval and sandbox file contents from tool logs:
-          if (toolCall.toolName === "discord_proposeActions" || isReplyTool(toolCall.toolName)) {
+          // Omit reply and sandbox file contents from tool logs:
+          if (isReplyTool(toolCall.toolName)) {
             runSync(Effect.logInfo(`Tool ${toolCall.toolName}`));
             return;
           }

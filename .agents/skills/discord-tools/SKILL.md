@@ -11,7 +11,7 @@ Each Discord tool declares, next to its schema and executor, the permissions the
 
 Define each tool in `makeDiscordTools` in [src/tools/discord.ts](../../../src/tools/discord.ts) with `discordTool`. The tool file holds only its maker. `discordTool`, the permission helpers and the adaptation of the tools to a message live in [discord.helper-permissions.ts](../../../src/integrations/discord.helper-permissions.ts), and take the tool definitions as parameters instead of importing them.
 
-- `requiresApproval`: `true` for every mutation except `discord_sendMessage` and `discord_sendReply`. These tools are offered only inside `discord_proposeActions`.
+- `approval`: for every mutation except `discord_sendMessage` and `discord_sendReply`, a function that receives the decoded input and the requester and returns the French text shown to the requester in the approval embed. Describe what changes and on which targets, with `<@USER_ID>`, `<#CHANNEL_ID>` and `<@&ROLE_ID>` mentions and the helpers of `makeDiscordTools` such as `messageLink`, `reasonLine` and `quote`. Use `null` for the other tools, which run directly.
 - `permission`:
   - `{ guild: Flags.X }`: a guild permission, checked automatically before `authorize`. Use `0n` when every member may use the tool.
   - `{ channel: Flags.X }`: a permission held in at least one visible channel, with an optional `thread` permission for threads. It only selects the offered tools, so TypeScript requires an `authorize` that checks the actual target.
@@ -22,7 +22,7 @@ Define each tool in `makeDiscordTools` in [src/tools/discord.ts](../../../src/to
 discord_editRole: discordTool({
   description: "Edit a guild role.",
   inputSchema: Schema.Struct({ guildId: snowflake, roleId: snowflake, body: Schema.Struct({ permissions: Schema.optionalKey(Schema.String) }) }),
-  requiresApproval: true,
+  approval: ({ roleId, reason, body }) => `Modifier le rôle <@&${roleId}> : ${changedFields(body)}.${reasonLine(reason)}`,
   permission: { guild: Flags.ManageRoles },
   authorize: ({ roleId, body }, requester) => Effect.gen(function* () {
     yield* requireRoleBelowRequester(requester, roleId);
@@ -42,11 +42,14 @@ Message operations are exempt from mandatory approval and still follow the appli
 
 ## Approval flow
 
-1. [`discord_proposeActions`](../../../src/tools/discord-approval.ts) offers the tools with `requiresApproval` available to the requester. Its `execute` validates the exact inputs and the requester's permissions with `validateDiscordApprovalAction` before presenting the plan with its buttons.
-2. Wait for the original requester to click **Approve** on the pending request.
-3. The [interaction handler](../../../src/triggers/discord-approval.ts) fetches the requester's current membership, and `executeApprovedDiscordAction` rechecks permissions for each action before executing it. Reject any action that fails the check.
+The model calls the tools with an `approval` like any other tool. `toDiscordMessageTools` runs the whole flow inside the tool call, so the generation waits for the outcome without storing anything:
 
-The button IDs, `validateDiscordApprovalAction` and `executeApprovedDiscordAction` live in [discord.helper-approval.ts](../../../src/integrations/discord.helper-approval.ts), shared by the tool and the interaction handler.
+1. `authorizeDiscordTool` checks the requester's permissions. A refused action sends no approval request.
+2. An embed with the `approval` text and the **Annuler** and **Approuver** buttons is sent in the conversation channel, one per tool call.
+3. The tool waits up to one minute for a click from the original requester. A timeout or a cancellation returns `{ status: "not_executed", reason }` to the model.
+4. After approval, the requester's current membership is fetched, `authorizeDiscordTool` runs again, and the tool executes. The model receives its result, and the embed footer shows the outcome.
+
+A pending approval lives only in the reply's fiber: a restart abandons it.
 
 ## Constraints
 

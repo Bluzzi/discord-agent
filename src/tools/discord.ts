@@ -7,8 +7,8 @@ import { findConversationFile } from "#/utils/conversation-file";
 import { downloadPublicFile } from "#/utils/public-web";
 import { httpUrl, isoDateTime } from "#/utils/schema";
 import dedent from "dedent";
-import { AuditLogEvent, ChannelType, PermissionFlagsBits as Flags, GuildScheduledEventEntityType, GuildScheduledEventPrivacyLevel, InviteTargetType, makeURLSearchParams, MessageFlags, parseEmoji, Routes, ThreadAutoArchiveDuration } from "discord.js";
-import { Effect, Schema } from "effect";
+import { AuditLogEvent, ChannelType, PermissionFlagsBits as Flags, GuildScheduledEventEntityType, GuildScheduledEventPrivacyLevel, InviteTargetType, makeURLSearchParams, MessageFlags, parseEmoji, PermissionsBitField, Routes, ThreadAutoArchiveDuration } from "discord.js";
+import { DateTime, Effect, Schema } from "effect";
 
 export class DiscordToolError extends Schema.TaggedError<DiscordToolError>()("DiscordToolError", { message: Schema.String }) {}
 
@@ -49,6 +49,24 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     Effect.map((channel) => getDiscordAllowedMentions(channel !== null && "guild" in channel ? channel.guild : null)),
   );
 
+  // Describe the targets and options shown to the requester in approval requests:
+  const reasonLine = (reason: string | undefined) => reason === undefined ? "" : `\nRaison : ${reason}`;
+  const quote = (text: string | undefined) => text === undefined || text === "" ? "" : `\n${text.slice(0, 1000).split("\n").map((line) => `> ${line}`).join("\n")}`;
+  const changedFields = (body: object) => Object.keys(body).map((key) => `\`${key}\``).join(", ");
+  const messageLink = (guildId: string, channelId: string, messageId: string) => `[ce message](https://discord.com/channels/${guildId}/${channelId}/${messageId})`;
+  const permissionNames = (bitfield: string) => new PermissionsBitField(BigInt(bitfield)).toArray().join(", ") || "aucune";
+  const discordTime = (isoDateTime: string) => `<t:${String(Math.floor(DateTime.toEpochMillis(DateTime.makeUnsafe(isoDateTime)) / 1000))}:f>`;
+  const mentionList = (ids: readonly string[], prefix: "@" | "@&" | "#") => {
+    const shownMentions = ids.slice(0, 20).map((id) => `<${prefix}${id}>`).join(", ");
+    return ids.length > 20 ? `${shownMentions} et ${String(ids.length - 20)} autres` : shownMentions;
+  };
+  const formatSeconds = (seconds: number) => {
+    if (seconds % 86_400 === 0) return `${String(seconds / 86_400)} jour(s)`;
+    if (seconds % 3600 === 0) return `${String(seconds / 3600)} heure(s)`;
+    if (seconds % 60 === 0) return `${String(seconds / 60)} minute(s)`;
+    return `${String(seconds)} seconde(s)`;
+  };
+
   return {
     // Guilds and Members:
     discord_getGuildDetails: discordTool({
@@ -57,7 +75,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         query: Schema.optionalKey(Schema.Struct({ with_counts: Schema.optionalKey(Schema.Boolean) })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: Flags.ManageGuild },
       execute: ({ guildId, query }) => rest((api) => api.get(`/guilds/${guildId}`, {
         query: makeURLSearchParams(query),
@@ -90,7 +108,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           premium_progress_bar_enabled: Schema.optionalKey(Schema.Boolean),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ reason, body }) => `Modifier les paramètres du serveur : ${changedFields(body)}.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuild },
       authorize: ({ body }, requester) => Effect.gen(function* () {
         // Require Administrator to change features, and access to every referenced channel:
@@ -107,7 +125,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         roleId: snowflake,
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId, roleId }) => rest((api) => api.get(`/guilds/${guildId}/permissions/role/${roleId}`)),
     }),
@@ -121,7 +139,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           communication_disabled_until: Schema.Null.annotate({ default: null }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
         }).annotate({ default: { communication_disabled_until: null } }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({ communication_disabled_until: null }))),
       }),
-      requiresApproval: true,
+      approval: ({ userId, reason }) => `Lever l'exclusion temporaire de <@${userId}>.${reasonLine(reason)}`,
       permission: { guild: Flags.ModerateMembers },
       authorize: ({ userId }, requester) => requireMemberBelowRequester(requester, userId),
       execute: ({ guildId, userId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/members/${userId}`, { reason, body })),
@@ -133,7 +151,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         userId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ userId, reason }) => `Expulser <@${userId}> du serveur.${reasonLine(reason)}`,
       permission: { guild: Flags.KickMembers },
       authorize: ({ userId }, requester) => requireMemberBelowRequester(requester, userId),
       execute: ({ guildId, userId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/members/${userId}`, { reason })),
@@ -148,7 +166,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           after: Schema.optionalKey(snowflake),
         })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: Flags.BanMembers },
       execute: ({ guildId, query }) => rest((api) => api.get(`/guilds/${guildId}/bans`, {
         query: makeURLSearchParams(query),
@@ -160,7 +178,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         userId: snowflake,
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: Flags.BanMembers },
       execute: ({ guildId, userId }) => rest((api) => api.get(`/guilds/${guildId}/bans/${userId}`)),
     }),
@@ -174,7 +192,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           delete_message_seconds: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(604800))),
         }).annotate({ default: {} }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
       }),
-      requiresApproval: true,
+      approval: ({ userId, reason, body }) => `Bannir <@${userId}> du serveur${body.delete_message_seconds === undefined || body.delete_message_seconds === 0 ? "" : ` et supprimer ses messages récents (${formatSeconds(body.delete_message_seconds)})`}.${reasonLine(reason)}`,
       permission: { guild: Flags.BanMembers },
       authorize: ({ userId }, requester) => requireMemberBelowRequester(requester, userId, { allowAbsent: true }),
       execute: ({ guildId, userId, reason, body }) => rest((api) => api.put(`/guilds/${guildId}/bans/${userId}`, { reason, body })),
@@ -189,7 +207,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           delete_message_seconds: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(604800))),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ reason, body }) => `Bannir ${String(body.user_ids.length)} utilisateurs du serveur : ${mentionList(body.user_ids, "@")}.${reasonLine(reason)}`,
       permission: { guild: Flags.BanMembers | Flags.ManageGuild },
       authorize: ({ body }, requester) => Effect.forEach(new Set(body.user_ids), (userId) => requireMemberBelowRequester(requester, userId, { allowAbsent: true }), { concurrency: "unbounded", discard: true }),
       execute: ({ guildId, reason, body }) => rest((api) => api.post(`/guilds/${guildId}/bulk-ban`, { reason, body })),
@@ -201,7 +219,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         userId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ userId, reason }) => `Débannir <@${userId}>.${reasonLine(reason)}`,
       permission: { guild: Flags.BanMembers },
       execute: ({ guildId, userId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/bans/${userId}`, { reason })),
     }),
@@ -214,7 +232,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           include_roles: Schema.optionalKey(Schema.Array(snowflake).annotate({ description: "Role IDs as an array" })),
         })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: Flags.ManageGuild | Flags.KickMembers },
       execute: ({ guildId, query }) => rest((api) => api.get(`/guilds/${guildId}/prune`, {
         query: makeURLSearchParams({ ...query, include_roles: query?.include_roles?.join(",") }),
@@ -231,7 +249,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           include_roles: Schema.optionalKey(Schema.Array(snowflake)),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ reason, body }) => `Expulser les membres inactifs depuis ${String(body.days)} jours${body.include_roles === undefined ? "" : `, y compris ceux qui ont ${mentionList(body.include_roles, "@&")}`}.${reasonLine(reason)}`,
       permission: { guild: Flags.Administrator },
       // Pass the selected roles and count option to the prune endpoint:
       execute: ({ guildId, reason, body }) => rest((api) => api.post(`/guilds/${guildId}/prune`, { reason, body })),
@@ -245,7 +263,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           dms_disabled_until: Schema.optionalKey(Schema.NullOr(isoDateTime)),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ body }) => [body.invites_disabled_until === undefined ? null : body.invites_disabled_until === null ? "Réactiver les invitations du serveur." : `Suspendre les invitations du serveur jusqu'au ${discordTime(body.invites_disabled_until)}.`, body.dms_disabled_until === undefined ? null : body.dms_disabled_until === null ? "Réactiver les messages privés entre membres." : `Suspendre les messages privés entre membres jusqu'au ${discordTime(body.dms_disabled_until)}.`].filter((line) => line !== null).join("\n"),
       permission: { guild: Flags.ManageGuild },
       execute: ({ guildId, body }) => rest((api) => api.put(`/guilds/${guildId}/incident-actions`, { body })),
     }),
@@ -254,7 +272,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getChannelDetails: discordTool({
       description: "Get full channel settings and permission overwrites.",
       inputSchema: Schema.Struct({ channelId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: 0n },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, 0n),
       execute: ({ channelId }) => rest((api) => api.get(`/channels/${channelId}`)),
@@ -305,7 +323,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           invitable: Schema.optionalKey(Schema.Boolean),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, reason, body }) => `Modifier <#${channelId}> : ${changedFields(body)}.${reasonLine(reason)}`,
       permission: { channel: Flags.ManageChannels, thread: Flags.ManageThreads },
       authorize: ({ channelId, body }, requester) => Effect.gen(function* () {
         // Require Manage Threads in a thread and Manage Channels elsewhere:
@@ -324,7 +342,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         channelId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, reason }) => `Supprimer le salon <#${channelId}>.${reasonLine(reason)}`,
       permission: { channel: Flags.ManageChannels, thread: Flags.ManageThreads },
       authorize: ({ channelId }, requester) => Effect.gen(function* () {
         // Require Manage Threads in a thread and Manage Channels elsewhere:
@@ -345,7 +363,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           parent_id: Schema.optionalKey(Schema.NullOr(snowflake)),
         })).check(Schema.isMinLength(1)),
       }),
-      requiresApproval: true,
+      approval: ({ reason, body }) => `Réorganiser les salons ${mentionList(body.map(({ id }) => id), "#")}.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageChannels },
       authorize: ({ body }, requester) => Effect.gen(function* () {
         // Require Administrator to sync permissions with the category:
@@ -368,7 +386,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           deny: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d+$/u))),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, overwriteId, reason, body }, requester) => `Définir les permissions de ${body.type === 1 ? `<@${overwriteId}>` : overwriteId === requester.guild.id ? "@everyone" : `<@&${overwriteId}>`} dans <#${channelId}>.${body.allow === undefined ? "" : `\nAutorisées : ${permissionNames(body.allow)}`}${body.deny === undefined ? "" : `\nRefusées : ${permissionNames(body.deny)}`}${reasonLine(reason)}`,
       permission: { channel: Flags.ManageRoles },
       authorize: ({ channelId, overwriteId, body }, requester) => Effect.gen(function* () {
         const target = yield* requireChannelPermission(requester, channelId, Flags.ManageRoles);
@@ -394,7 +412,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         overwriteId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, overwriteId, reason }, requester) => `Retirer les permissions spécifiques de ${overwriteId === requester.guild.id ? "@everyone" : requester.guild.roles.cache.has(overwriteId) ? `<@&${overwriteId}>` : `<@${overwriteId}>`} dans <#${channelId}>.${reasonLine(reason)}`,
       permission: { channel: Flags.Administrator },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.Administrator),
       execute: ({ channelId, overwriteId, reason }) => rest((api) => api.delete(`/channels/${channelId}/permissions/${overwriteId}`, { reason })),
@@ -406,7 +424,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         userId: snowflake,
         query: Schema.optionalKey(Schema.Struct({ implicit: Schema.optionalKey(Schema.Boolean) })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: 0n },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, 0n),
       execute: ({ channelId, userId, query }) => rest((api) => api.get(`/channels/${channelId}/permissions/member/${userId}`, {
@@ -420,7 +438,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         roleId: snowflake,
         query: Schema.optionalKey(Schema.Struct({ implicit: Schema.optionalKey(Schema.Boolean) })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: 0n },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, 0n),
       execute: ({ channelId, roleId, query }) => rest((api) => api.get(`/channels/${channelId}/permissions/role/${roleId}`, {
@@ -433,7 +451,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         channelId: snowflake,
         body: Schema.Struct({ webhook_channel_id: snowflake }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, body }) => `Relayer les annonces de <#${channelId}> dans <#${body.webhook_channel_id}>.`,
       permission: { channel: 0n },
       authorize: ({ channelId, body }, requester) => Effect.gen(function* () {
         yield* requireChannelPermission(requester, channelId, 0n);
@@ -445,7 +463,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_triggerTyping: discordTool({
       description: "Show the bot's typing indicator in a channel.",
       inputSchema: Schema.Struct({ channelId: snowflake }),
-      requiresApproval: true,
+      approval: ({ channelId }) => `Afficher l'indicateur de saisie du bot dans <#${channelId}>.`,
       permission: { channel: Flags.SendMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.SendMessages),
       execute: ({ channelId }) => rest((api) => api.post(`/channels/${channelId}/typing`)),
@@ -463,7 +481,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           invitable: Schema.optionalKey(Schema.Boolean),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, reason, body }) => `Créer le fil privé « ${body.name} » dans <#${channelId}>.${reasonLine(reason)}`,
       permission: { channel: Flags.CreatePrivateThreads },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.CreatePrivateThreads),
       execute: ({ channelId, reason, body }) => rest((api) => api.post(`/channels/${channelId}/threads`, { reason, body })),
@@ -487,7 +505,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         }),
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, reason, body }) => `Publier « ${body.name} » dans <#${channelId}>.${quote(body.message.content)}${reasonLine(reason)}`,
       permission: { channel: Flags.SendMessages | Flags.EmbedLinks },
       authorize: ({ channelId, body }, requester) => Effect.gen(function* () {
         const target = yield* requireChannelPermission(requester, channelId, Flags.SendMessages | Flags.EmbedLinks);
@@ -511,7 +529,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getActiveThreads: discordTool({
       description: "List active guild threads visible to the bot.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId }, { requester }) => Effect.gen(function* () {
         // Keep the threads of channels the requester sees, and private threads they manage:
@@ -531,7 +549,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           before: Schema.optionalKey(isoDateTime),
         })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ReadMessageHistory),
       execute: ({ channelId, query }) => rest((api) => api.get(`/channels/${channelId}/threads/archived/public`, {
@@ -547,7 +565,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           before: Schema.optionalKey(isoDateTime),
         })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory | Flags.ManageThreads },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ReadMessageHistory | Flags.ManageThreads),
       execute: ({ channelId, query }) => rest((api) => api.get(`/channels/${channelId}/threads/archived/private`, {
@@ -563,7 +581,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           before: Schema.optionalKey(snowflake),
         })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory | Flags.ManageThreads },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ReadMessageHistory | Flags.ManageThreads),
       // Query the archive for private threads the bot joined:
@@ -574,7 +592,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_joinThread: discordTool({
       description: "Join a thread.",
       inputSchema: Schema.Struct({ threadId: snowflake }),
-      requiresApproval: true,
+      approval: ({ threadId }) => `Faire rejoindre le fil <#${threadId}> au bot.`,
       permission: { channel: Flags.SendMessages },
       authorize: ({ threadId }, requester) => requireChannelPermission(requester, threadId, Flags.SendMessages),
       execute: ({ threadId }) => rest((api) => api.put(`/channels/${threadId}/thread-members/@me`)),
@@ -582,7 +600,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_leaveThread: discordTool({
       description: "Leave a thread.",
       inputSchema: Schema.Struct({ threadId: snowflake }),
-      requiresApproval: true,
+      approval: ({ threadId }) => `Faire quitter le fil <#${threadId}> au bot.`,
       permission: { channel: Flags.SendMessages },
       authorize: ({ threadId }, requester) => requireChannelPermission(requester, threadId, Flags.SendMessages),
       execute: ({ threadId }) => rest((api) => api.delete(`/channels/${threadId}/thread-members/@me`)),
@@ -593,7 +611,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         threadId: snowflake,
         userId: snowflake,
       }),
-      requiresApproval: true,
+      approval: ({ threadId, userId }) => `Ajouter <@${userId}> au fil <#${threadId}>.`,
       permission: { channel: Flags.SendMessages },
       authorize: ({ threadId }, requester) => Effect.gen(function* () {
         const target = yield* requireChannelPermission(requester, threadId, Flags.SendMessages);
@@ -611,7 +629,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         threadId: snowflake,
         userId: snowflake,
       }),
-      requiresApproval: true,
+      approval: ({ threadId, userId }) => `Retirer <@${userId}> du fil <#${threadId}>.`,
       permission: { channel: Flags.ManageThreads },
       authorize: ({ threadId }, requester) => requireChannelPermission(requester, threadId, Flags.ManageThreads),
       execute: ({ threadId, userId }) => rest((api) => api.delete(`/channels/${threadId}/thread-members/${userId}`)),
@@ -623,7 +641,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         userId: snowflake,
         query: Schema.optionalKey(Schema.Struct({ with_member: Schema.optionalKey(Schema.Boolean) })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ threadId }, requester) => requireChannelPermission(requester, threadId, Flags.ReadMessageHistory),
       execute: ({ threadId, userId, query }) => rest((api) => api.get(`/channels/${threadId}/thread-members/${userId}`, {
@@ -640,7 +658,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(100))),
         })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ threadId }, requester) => requireChannelPermission(requester, threadId, Flags.ReadMessageHistory),
       execute: ({ threadId, query }) => rest((api) => api.get(`/channels/${threadId}/thread-members`, {
@@ -655,7 +673,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         channelId: snowflake,
         messageId: snowflake,
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ReadMessageHistory),
       execute: ({ channelId, messageId }) => rest((api) => api.get(`/channels/${channelId}/messages/${messageId}`)),
@@ -691,7 +709,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           max_id: Schema.optionalKey(snowflake),
         }),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ query }, requester) => Effect.forEach(query.channel_id, (channelId) => requireChannelPermission(requester, channelId, Flags.ReadMessageHistory), { concurrency: "unbounded", discard: true }),
       execute: ({ guildId, query }) => rest((api) => api.get(`/guilds/${guildId}/messages/search`, {
@@ -712,7 +730,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           files: Schema.optionalKey(Schema.Array(Schema.Struct({ url: httpUrl, name: Schema.String.check(Schema.isMinLength(1)) })).check(Schema.isMaxLength(10))),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, body }) => `Envoyer un message dans <#${channelId}>${body.embeds === undefined ? "" : ` avec ${String(body.embeds.length)} embed(s)`}${body.files === undefined ? "" : ` et les fichiers ${body.files.map(({ name }) => `\`${name}\``).join(", ")}`}.${quote(body.content)}`,
       permission: { channel: Flags.SendMessages },
       authorize: ({ channelId, body }, requester) => {
         // Require the permissions of the message parts that are actually sent:
@@ -750,7 +768,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           }))),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId, body }, requester) => `Modifier ${messageLink(requester.guild.id, channelId, messageId)} du bot : ${changedFields(body)}.${quote(body.content ?? undefined)}`,
       permission: { channel: Flags.SendMessages | Flags.ManageMessages },
       authorize: ({ channelId, body }, requester) => requireChannelPermission(requester, channelId, Flags.SendMessages | Flags.ManageMessages | (body.embeds === undefined ? 0n : Flags.EmbedLinks)),
       // Restrict mention parsing when updating the message body:
@@ -769,7 +787,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         toChannelId: snowflake,
         guildId: Schema.optionalKey(snowflake),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId, toChannelId, guildId }, requester) => `Transférer ${messageLink(guildId ?? requester.guild.id, channelId, messageId)} dans <#${toChannelId}>.`,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ channelId, toChannelId }, requester) => Effect.gen(function* () {
         yield* requireChannelPermission(requester, channelId, Flags.ReadMessageHistory);
@@ -786,7 +804,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         channelId: snowflake,
         messageId: snowflake,
       }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId }, requester) => `Publier ${messageLink(requester.guild.id, channelId, messageId)} dans les salons qui suivent <#${channelId}>.`,
       permission: { channel: Flags.SendMessages | Flags.ManageMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.SendMessages | Flags.ManageMessages),
       execute: ({ channelId, messageId }) => rest((api) => api.post(`/channels/${channelId}/messages/${messageId}/crosspost`)),
@@ -800,7 +818,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           messages: Schema.Array(snowflake).check(Schema.isMinLength(2), Schema.isMaxLength(100)),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, reason, body }) => `Supprimer ${String(body.messages.length)} messages dans <#${channelId}>.${reasonLine(reason)}`,
       permission: { channel: Flags.ManageMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ManageMessages),
       execute: ({ channelId, reason, body }) => rest((api) => api.post(`/channels/${channelId}/messages/bulk-delete`, { reason, body })),
@@ -812,7 +830,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         messageId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId, reason }, requester) => `Désépingler ${messageLink(requester.guild.id, channelId, messageId)}.${reasonLine(reason)}`,
       permission: { channel: Flags.PinMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.PinMessages),
       execute: ({ channelId, messageId, reason }) => rest((api) => api.delete(`/channels/${channelId}/messages/pins/${messageId}`, { reason })),
@@ -827,7 +845,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(100))),
         type: Schema.optionalKey(Schema.Literals([0, 1]).annotate({ description: "0 normal, 1 super reaction" })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ReadMessageHistory),
       execute: ({ channelId, messageId, emoji, after, limit, type }) => Effect.gen(function* () {
@@ -852,7 +870,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         emoji: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "Unicode emoji, name:id or custom emoji markup" }),
         userId: Schema.optionalKey(snowflake),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId, emoji, userId }, requester) => `Retirer la réaction ${emoji} ${userId === undefined ? "du bot" : `de <@${userId}>`} sur ${messageLink(requester.guild.id, channelId, messageId)}.`,
       permission: { channel: Flags.ManageMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ManageMessages),
       execute: ({ channelId, messageId, emoji, userId }) => Effect.gen(function* () {
@@ -874,7 +892,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         messageId: snowflake,
         emoji: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "Unicode emoji, name:id or custom emoji markup" }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId, emoji }, requester) => `Retirer toutes les réactions ${emoji} de ${messageLink(requester.guild.id, channelId, messageId)}.`,
       permission: { channel: Flags.ManageMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ManageMessages),
       execute: ({ channelId, messageId, emoji }) => Effect.gen(function* () {
@@ -892,7 +910,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         channelId: snowflake,
         messageId: snowflake,
       }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId }, requester) => `Retirer toutes les réactions de ${messageLink(requester.guild.id, channelId, messageId)}.`,
       permission: { channel: Flags.ManageMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ManageMessages),
       execute: ({ channelId, messageId }) => rest((api) => api.delete(`/channels/${channelId}/messages/${messageId}/reactions`)),
@@ -903,7 +921,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         channelId: snowflake,
         messageId: snowflake,
       }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId }, requester) => `Clôturer le sondage de ${messageLink(requester.guild.id, channelId, messageId)}.`,
       permission: { channel: Flags.ManageMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ManageMessages),
       execute: ({ channelId, messageId }) => rest((api) => api.post(`/channels/${channelId}/polls/${messageId}/expire`)),
@@ -919,7 +937,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(100))),
         })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ReadMessageHistory),
       execute: ({ channelId, messageId, answer, query }) => rest((api) => api.get(`/channels/${channelId}/polls/${messageId}/answers/${encodeURIComponent(answer)}`, {
@@ -948,7 +966,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           unicode_emoji: Schema.optionalKey(Schema.NullOr(Schema.String)),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ roleId, reason, body }) => `Modifier le rôle <@&${roleId}> : ${changedFields(body)}.${body.permissions === undefined ? "" : `\nPermissions : ${permissionNames(body.permissions)}`}${reasonLine(reason)}`,
       permission: { guild: Flags.ManageRoles },
       authorize: ({ roleId, body }, requester) => Effect.gen(function* () {
         yield* requireRoleBelowRequester(requester, roleId);
@@ -963,7 +981,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         roleId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ roleId, reason }) => `Supprimer le rôle <@&${roleId}>.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageRoles },
       authorize: ({ roleId }, requester) => requireRoleBelowRequester(requester, roleId),
       execute: ({ guildId, roleId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/roles/${roleId}`, { reason })),
@@ -978,7 +996,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           position: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
         })).check(Schema.isMinLength(1)),
       }),
-      requiresApproval: true,
+      approval: ({ reason, body }) => `Déplacer ${body.map(({ id, position }) => `<@&${id}> en position ${String(position)}`).join(", ")}.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageRoles },
       authorize: ({ body }, requester) => Effect.gen(function* () {
         for (const role of body) yield* requireRoleBelowRequester(requester, role.id, role.position);
@@ -988,14 +1006,14 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getRoleMemberCounts: discordTool({
       description: "Get member counts by role in a guild.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/roles/member-counts`)),
     }),
     discord_listAutoModerationRules: discordTool({
       description: "List guild AutoMod rules.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: Flags.ManageGuild },
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/auto-moderation/rules`)),
     }),
@@ -1005,7 +1023,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         ruleId: snowflake,
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: Flags.ManageGuild },
       execute: ({ guildId, ruleId }) => rest((api) => api.get(`/guilds/${guildId}/auto-moderation/rules/${ruleId}`)),
     }),
@@ -1025,7 +1043,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           trigger_type: Schema.Int,
         }),
       }),
-      requiresApproval: true,
+      approval: ({ reason, body }) => `Créer la règle AutoMod « ${body.name} ».${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuild },
       execute: ({ guildId, reason, body }) => rest((api) => api.post(`/guilds/${guildId}/auto-moderation/rules`, { reason, body })),
     }),
@@ -1045,7 +1063,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           exempt_channels: Schema.optionalKey(Schema.Array(snowflake)),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ ruleId, reason, body }) => `Modifier la règle AutoMod \`${ruleId}\` : ${changedFields(body)}.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuild },
       execute: ({ guildId, ruleId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/auto-moderation/rules/${ruleId}`, { reason, body })),
     }),
@@ -1056,7 +1074,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         ruleId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ ruleId, reason }) => `Supprimer la règle AutoMod \`${ruleId}\`.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuild },
       execute: ({ guildId, ruleId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/auto-moderation/rules/${ruleId}`, { reason })),
     }),
@@ -1072,7 +1090,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           guild_scheduled_event_id: Schema.optionalKey(snowflake),
         })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       authorize: ({ code }, requester) => requireInviteChannelPermission(requester, code, 0n),
       execute: ({ code, query }) => rest((api) => api.get(`/invites/${encodeURIComponent(code)}`, {
@@ -1082,7 +1100,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getChannelInvites: discordTool({
       description: "List channel invites.",
       inputSchema: Schema.Struct({ channelId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ManageChannels },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ManageChannels),
       execute: ({ channelId }) => rest((api) => api.get(`/channels/${channelId}/invites`)),
@@ -1090,7 +1108,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getGuildInvites: discordTool({
       description: "List guild invites.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: Flags.ManageGuild },
       execute: ({ guildId }, { requester }) => Effect.gen(function* () {
         // Keep the invites of channels the requester manages:
@@ -1104,7 +1122,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         code: Schema.String.check(Schema.isMinLength(1), Schema.isPattern(/^[\w-]+$/u)),
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ code, reason }) => `Révoquer l'invitation \`${code}\`.${reasonLine(reason)}`,
       permission: { channel: Flags.ManageChannels },
       authorize: ({ code }, requester) => requireInviteChannelPermission(requester, code, Flags.ManageChannels),
       execute: ({ code, reason }) => rest((api) => api.delete(`/invites/${encodeURIComponent(code)}`, { reason })),
@@ -1112,7 +1130,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getGuildWebhooks: discordTool({
       description: "List guild webhooks.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: Flags.ManageWebhooks },
       execute: ({ guildId }, { requester }) => Effect.gen(function* () {
         // Keep the webhooks of channels where the requester manages webhooks:
@@ -1130,7 +1148,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getWebhook: discordTool({
       description: "Get webhook details.",
       inputSchema: Schema.Struct({ webhookId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ManageWebhooks },
       authorize: ({ webhookId }, requester) => requireWebhookPermission(requester, { webhookId }, Flags.ManageWebhooks),
       execute: ({ webhookId }) => Effect.gen(function* () {
@@ -1155,7 +1173,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         }),
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ webhookId, reason, body }) => `Modifier le webhook \`${webhookId}\` : ${changedFields(body)}.${reasonLine(reason)}`,
       permission: { channel: Flags.ManageWebhooks },
       authorize: ({ webhookId, body }, requester) => Effect.gen(function* () {
         yield* requireWebhookPermission(requester, { webhookId }, Flags.ManageWebhooks);
@@ -1181,7 +1199,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         webhookId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ webhookId, reason }) => `Supprimer le webhook \`${webhookId}\`.${reasonLine(reason)}`,
       permission: { channel: Flags.ManageWebhooks },
       authorize: ({ webhookId }, requester) => requireWebhookPermission(requester, { webhookId }, Flags.ManageWebhooks),
       execute: ({ webhookId, reason }) => rest((api) => api.delete(`/webhooks/${webhookId}`, { reason })),
@@ -1193,7 +1211,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         messageId: snowflake,
         threadId: Schema.optionalKey(snowflake),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ManageWebhooks | Flags.ReadMessageHistory },
       authorize: ({ webhookId, threadId }, requester) => requireWebhookPermission(requester, { webhookId, threadId }, Flags.ManageWebhooks | Flags.ReadMessageHistory),
       execute: ({ webhookId, messageId, threadId }) => Effect.gen(function* () {
@@ -1211,7 +1229,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         threadId: Schema.optionalKey(snowflake),
         content: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2000))),
       }),
-      requiresApproval: true,
+      approval: ({ webhookId, messageId, content }) => content === null ? `Effacer le texte du message \`${messageId}\` du webhook \`${webhookId}\`.` : `Modifier le texte du message \`${messageId}\` du webhook \`${webhookId}\`.${quote(content)}`,
       permission: { channel: Flags.ManageWebhooks | Flags.SendMessages },
       authorize: ({ webhookId, threadId }, requester) => requireWebhookPermission(requester, { webhookId, threadId }, Flags.ManageWebhooks | Flags.SendMessages),
       execute: ({ webhookId, messageId, threadId, content }) => Effect.gen(function* () {
@@ -1228,7 +1246,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         messageId: snowflake,
         threadId: Schema.optionalKey(snowflake),
       }),
-      requiresApproval: true,
+      approval: ({ webhookId, messageId }) => `Supprimer le message \`${messageId}\` du webhook \`${webhookId}\`.`,
       permission: { channel: Flags.ManageWebhooks | Flags.ManageMessages },
       authorize: ({ webhookId, threadId }, requester) => requireWebhookPermission(requester, { webhookId, threadId }, Flags.ManageWebhooks | Flags.ManageMessages),
       execute: ({ webhookId, messageId, threadId }) => Effect.gen(function* () {
@@ -1251,7 +1269,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           roles: Schema.optionalKey(Schema.NullOr(Schema.Array(snowflake))),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ emojiId, reason, body }, requester) => `Modifier l'emoji ${requester.guild.emojis.cache.get(emojiId)?.toString() ?? `\`${emojiId}\``} : ${changedFields(body)}.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuildExpressions },
       execute: ({ guildId, emojiId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/emojis/${emojiId}`, { reason, body })),
     }),
@@ -1262,14 +1280,14 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         emojiId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ emojiId, reason }, requester) => `Supprimer l'emoji ${requester.guild.emojis.cache.get(emojiId)?.toString() ?? `\`${emojiId}\``}.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuildExpressions },
       execute: ({ guildId, emojiId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/emojis/${emojiId}`, { reason })),
     }),
     discord_getSticker: discordTool({
       description: "Get a sticker by ID.",
       inputSchema: Schema.Struct({ stickerId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       authorize: ({ stickerId }, requester) => Effect.gen(function* () {
         // Accept standard stickers and stickers of the requester's guild:
@@ -1282,7 +1300,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getGuildStickers: discordTool({
       description: "List custom guild stickers.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/stickers`)),
     }),
@@ -1292,7 +1310,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         stickerId: snowflake,
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId, stickerId }) => rest((api) => api.get(`/guilds/${guildId}/stickers/${stickerId}`)),
     }),
@@ -1306,7 +1324,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ url, name, reason }) => `Créer le sticker « ${name} » à partir de ${url}.${reasonLine(reason)}`,
       permission: { guild: Flags.CreateGuildExpressions },
       execute: ({ guildId, url, name, tags, description, reason }) => Effect.gen(function* () {
         // Download the public sticker file and upload it to the target guild:
@@ -1328,7 +1346,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           tags: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ stickerId, reason, body }, requester) => `Modifier le sticker « ${requester.guild.stickers.cache.get(stickerId)?.name ?? stickerId} » : ${changedFields(body)}.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuildExpressions },
       execute: ({ guildId, stickerId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/stickers/${stickerId}`, { reason, body })),
     }),
@@ -1339,7 +1357,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         stickerId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ stickerId, reason }, requester) => `Supprimer le sticker « ${requester.guild.stickers.cache.get(stickerId)?.name ?? stickerId} ».${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuildExpressions },
       execute: ({ guildId, stickerId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/stickers/${stickerId}`, { reason })),
     }),
@@ -1349,7 +1367,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         query: Schema.optionalKey(Schema.Struct({ with_user_count: Schema.optionalKey(Schema.Boolean) })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId, query }, { requester }) => Effect.gen(function* () {
         // Keep external events and events in channels the requester sees:
@@ -1364,7 +1382,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         eventId: snowflake,
         query: Schema.optionalKey(Schema.Struct({ with_user_count: Schema.optionalKey(Schema.Boolean) })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       authorize: ({ eventId }, requester) => requireEventVisible(requester, eventId),
       execute: ({ guildId, eventId, query }) => rest((api) => api.get(`/guilds/${guildId}/scheduled-events/${eventId}`, {
@@ -1391,7 +1409,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           recurrence_rule: Schema.optionalKey(Schema.NullOr(jsonObject)),
         }),
       }),
-      requiresApproval: true,
+      approval: ({ eventId, reason, body }, requester) => `Modifier l'événement « ${requester.guild.scheduledEvents.cache.get(eventId)?.name ?? eventId} » : ${changedFields(body)}.${reasonLine(reason)}`,
       permission: { guild: Flags.ManageEvents },
       authorize: ({ eventId, body }, requester) => requireEventManager(requester, eventId, body.channel_id),
       execute: ({ guildId, eventId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/scheduled-events/${eventId}`, { reason, body })),
@@ -1403,7 +1421,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         eventId: snowflake,
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ eventId, reason }, requester) => `Supprimer l'événement « ${requester.guild.scheduledEvents.cache.get(eventId)?.name ?? eventId} ».${reasonLine(reason)}`,
       permission: { guild: Flags.ManageEvents },
       authorize: ({ eventId }, requester) => requireEventManager(requester, eventId, undefined),
       execute: ({ guildId, eventId, reason }) => rest((api) => api.delete(`/guilds/${guildId}/scheduled-events/${eventId}`, { reason })),
@@ -1420,7 +1438,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           with_member: Schema.optionalKey(Schema.Boolean),
         })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       authorize: ({ eventId }, requester) => requireEventVisible(requester, eventId),
       execute: ({ guildId, eventId, query }) => rest((api) => api.get(`/guilds/${guildId}/scheduled-events/${eventId}/users`, {
@@ -1433,7 +1451,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getGuildInfo: discordTool({
       description: "Get a guild summary.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId }) => Effect.gen(function* () {
         // Fetch the guild and return its ownership and member count:
@@ -1460,7 +1478,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         before: Schema.optionalKey(snowflake),
         after: Schema.optionalKey(snowflake),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: Flags.ViewAuditLog },
       execute: ({ guildId, limit = 10, actionType, userId, before, after }) => Effect.gen(function* () {
         // Read the requested page of audit entries and report the actors and targets:
@@ -1489,7 +1507,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         nameFilter: Schema.optionalKey(Schema.String.annotate({ description: "Filter channels by name (case-insensitive, spaces ignored)" })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId, nameFilter }, { requester }) => Effect.gen(function* () {
         // Read the guild channels the requester sees before applying the optional name filter:
@@ -1521,7 +1539,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         type: Schema.Literals(["text", "voice", "category", "announcement", "stage", "forum", "media"]),
         categoryId: Schema.optionalKey(snowflake.annotate({ description: "Category ID to place the channel under" })),
       }),
-      requiresApproval: true,
+      approval: ({ name, type, categoryId }) => `Créer le salon \`${type}\` « ${name} »${categoryId === undefined ? "" : ` dans la catégorie <#${categoryId}>`}.`,
       permission: { guild: Flags.ManageChannels },
       authorize: ({ categoryId }, requester) => Effect.gen(function* () {
         if (categoryId !== undefined) yield* requireChannelPermission(requester, categoryId, Flags.ManageChannels);
@@ -1562,7 +1580,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         messageId: Schema.optionalKey(snowflake.annotate({ description: "Message ID to start the thread from" })),
         autoArchiveMinutes: Schema.optionalKey(Schema.Literals([ThreadAutoArchiveDuration.OneHour, ThreadAutoArchiveDuration.OneDay, ThreadAutoArchiveDuration.ThreeDays, ThreadAutoArchiveDuration.OneWeek]).annotate({ description: "Auto-archive duration in minutes: 60 (1 hour), 1440 (1 day), 4320 (3 days), 10080 (1 week). Default: 1 day" })),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, name, messageId }, requester) => `Créer le fil « ${name} » dans <#${channelId}>${messageId === undefined ? "" : ` à partir de ${messageLink(requester.guild.id, channelId, messageId)}`}.`,
       permission: { channel: Flags.CreatePublicThreads | Flags.ReadMessageHistory },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.CreatePublicThreads | Flags.ReadMessageHistory),
       execute: ({ channelId, name, messageId, autoArchiveMinutes = ThreadAutoArchiveDuration.OneDay }) => Effect.gen(function* () {
@@ -1598,7 +1616,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(1000)).annotate({ description: "Maximum members when listing without filters. Default: 100" })),
         after: Schema.optionalKey(snowflake.annotate({ description: "When listing without filters, return members whose user ID is after this one (use the last ID of the previous page)" })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId, nameFilter, inVoice, limit = 100, after }, { requester }) => Effect.gen(function* () {
         const guild = yield* tryDiscord(() => client.guilds.fetch(guildId));
@@ -1635,7 +1653,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getMemberInfo: discordTool({
       description: "Get a guild member's user profile, nickname, role IDs, computed guild permissions, timeout and voice state.",
       inputSchema: Schema.Struct({ guildId: snowflake, userId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId, userId }, { requester }) => Effect.gen(function* () {
         // Fetch the member and summarize their profile, roles, guild permissions and voice state:
@@ -1672,7 +1690,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         userId: snowflake,
         nickname: Schema.NullOr(Schema.String.check(Schema.isMaxLength(32))).annotate({ description: "Null clears the nickname" }),
       }),
-      requiresApproval: true,
+      approval: ({ userId, nickname }) => nickname === null ? `Retirer le pseudo de <@${userId}>.` : `Renommer <@${userId}> en « ${nickname} ».`,
       permission: { guild: Flags.ManageNicknames },
       authorize: ({ userId }, requester) => requireMemberBelowRequester(requester, userId),
       execute: ({ guildId, userId, nickname }) => Effect.gen(function* () {
@@ -1699,7 +1717,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         durationMinutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(40_320)).annotate({ description: "Timeout duration in minutes, 1 to 40320 (28 days). Default: 10" })),
         reason: Schema.optionalKey(auditReason.annotate({ description: "Reason shown in the audit log" })),
       }),
-      requiresApproval: true,
+      approval: ({ userId, durationMinutes = 10, reason }) => `Exclure temporairement <@${userId}> pendant ${formatSeconds(durationMinutes * 60)}.${reasonLine(reason)}`,
       permission: { guild: Flags.ModerateMembers },
       authorize: ({ userId }, requester) => requireMemberBelowRequester(requester, userId),
       execute: ({ guildId, userId, durationMinutes = 10, reason }) => Effect.gen(function* () {
@@ -1729,7 +1747,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         nameFilter: Schema.optionalKey(Schema.String.annotate({ description: "Filter roles by name (case-insensitive, spaces ignored)" })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId, nameFilter }) => Effect.gen(function* () {
         // Read all guild roles before applying the optional name filter:
@@ -1765,7 +1783,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         name: Schema.String.annotate({ description: "The name for the new role" }),
         color: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/u)).annotate({ description: "Hex color code (e.g. #5865F2)" })),
       }),
-      requiresApproval: true,
+      approval: ({ name, color }) => `Créer le rôle « ${name} »${color === undefined ? "" : ` de couleur \`${color}\``}.`,
       permission: { guild: Flags.ManageRoles },
       execute: ({ guildId, name, color }) => Effect.gen(function* () {
         // Convert the optional hex color when creating the role in the guild:
@@ -1793,7 +1811,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         removeRoleIds: Schema.optionalKey(Schema.Array(snowflake).annotate({ description: "Role IDs to remove" })),
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ userId, addRoleIds, removeRoleIds, reason }) => `Modifier les rôles de <@${userId}>.${addRoleIds === undefined || addRoleIds.length === 0 ? "" : `\nAjoutés : ${mentionList(addRoleIds, "@&")}`}${removeRoleIds === undefined || removeRoleIds.length === 0 ? "" : `\nRetirés : ${mentionList(removeRoleIds, "@&")}`}${reasonLine(reason)}`,
       permission: { guild: Flags.ManageRoles },
       authorize: ({ userId, addRoleIds = [], removeRoleIds = [] }, requester) => Effect.gen(function* () {
         yield* requireMemberBelowRequester(requester, userId);
@@ -1828,7 +1846,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         after: Schema.optionalKey(snowflake.annotate({ description: "Message ID after which to fetch" })),
         around: Schema.optionalKey(snowflake.annotate({ description: "Message ID around which to fetch" })),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ReadMessageHistory),
       execute: ({ channelId, limit = 10, before, after, around }) => Effect.gen(function* () {
@@ -1883,7 +1901,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       ` })),
         attachments: Schema.optionalKey(replyAttachments),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.SendMessages),
       execute: ({ channelId, content, attachments = [] }, { messages }) => Effect.gen(function* () {
@@ -1921,7 +1939,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         messageId: snowflake,
         emoji: Schema.String.annotate({ description: "The emoji to react with (Unicode or custom emoji identifier)" }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId, emoji }, requester) => `Réagir avec ${emoji} à ${messageLink(requester.guild.id, channelId, messageId)}.`,
       permission: { channel: Flags.AddReactions | Flags.ReadMessageHistory },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.AddReactions | Flags.ReadMessageHistory),
       execute: ({ channelId, messageId, emoji }) => Effect.gen(function* () {
@@ -1946,7 +1964,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         duration: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(168)).annotate({ description: "Poll duration in hours, 1 to 168 (default: 24)" })),
         allowMultiselect: Schema.optionalKey(Schema.Boolean.annotate({ description: "Allow multiple selections (default: false)" })),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, question, answers, duration = 24, allowMultiselect = false }) => `Créer un sondage de ${String(duration)} h dans <#${channelId}>${allowMultiselect ? ", à choix multiples" : ""} : « ${question} »\n${answers.map((answer) => `- ${answer}`).join("\n")}`,
       permission: { channel: Flags.SendMessages | Flags.SendPolls },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.SendMessages | Flags.SendPolls),
       execute: ({ channelId, question, answers, duration = 24, allowMultiselect = false }) => Effect.gen(function* () {
@@ -1971,7 +1989,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_deleteMessage: discordTool({
       description: "Delete a message.",
       inputSchema: Schema.Struct({ channelId: snowflake, messageId: snowflake }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId }, requester) => `Supprimer ${messageLink(requester.guild.id, channelId, messageId)}.`,
       permission: { channel: Flags.ManageMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ManageMessages),
       execute: ({ channelId, messageId }) => Effect.gen(function* () {
@@ -2015,7 +2033,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       ` })),
         attachments: Schema.optionalKey(replyAttachments),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ channelId, messageId, content, attachments = [] }, { messages }) => Effect.gen(function* () {
         // Resolve the requested files and split outgoing text:
@@ -2049,7 +2067,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_pinMessage: discordTool({
       description: "Pin a message in its channel.",
       inputSchema: Schema.Struct({ channelId: snowflake, messageId: snowflake }),
-      requiresApproval: true,
+      approval: ({ channelId, messageId }, requester) => `Épingler ${messageLink(requester.guild.id, channelId, messageId)}.`,
       permission: { channel: Flags.PinMessages },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.PinMessages),
       execute: ({ channelId, messageId }) => Effect.gen(function* () {
@@ -2072,7 +2090,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         before: Schema.optionalKey(isoDateTime),
         limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(50))),
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ReadMessageHistory },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ReadMessageHistory),
       execute: ({ channelId, before, limit }) => Effect.gen(function* () {
@@ -2102,7 +2120,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         userId: snowflake,
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: 0n },
       authorize: ({ userId }, requester) => requireMemberVoicePermission(requester, userId, 0n),
       execute: ({ guildId, userId }) => rest((api) => api.get(`/guilds/${guildId}/voice-states/${userId}`)),
@@ -2115,7 +2133,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         reason: Schema.optionalKey(auditReason),
         body: Schema.Struct({ status: Schema.NullOr(Schema.String.check(Schema.isMaxLength(500))) }),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, reason, body }) => (body.status === null || body.status === "" ? `Effacer le statut de <#${channelId}>.` : `Définir le statut de <#${channelId}> : « ${body.status} ».`) + reasonLine(reason),
       permission: { channel: Flags.SetVoiceChannelStatus },
       authorize: ({ channelId }, requester) => {
         // Require Manage Channels outside the requester's own voice channel:
@@ -2128,7 +2146,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getGuildSoundboardSounds: discordTool({
       description: "List guild soundboard sounds.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId }) => rest((api) => api.get(`/guilds/${guildId}/soundboard-sounds`)),
     }),
@@ -2139,7 +2157,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         guildId: snowflake,
         soundId: snowflake,
       }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId, soundId }) => rest((api) => api.get(`/guilds/${guildId}/soundboard-sounds/${soundId}`)),
     }),
@@ -2147,7 +2165,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_disconnectMember: discordTool({
       description: "Disconnect a member from voice.",
       inputSchema: Schema.Struct({ guildId: snowflake, userId: snowflake }),
-      requiresApproval: true,
+      approval: ({ userId }) => `Déconnecter <@${userId}> du salon vocal.`,
       permission: { channel: Flags.MoveMembers },
       authorize: ({ userId }, requester) => Effect.gen(function* () {
         yield* requireMemberVoicePermission(requester, userId, Flags.MoveMembers);
@@ -2171,7 +2189,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_setMemberMute: discordTool({
       description: "Server-mute or unmute a member in voice.",
       inputSchema: Schema.Struct({ guildId: snowflake, userId: snowflake, muted: Schema.Boolean }),
-      requiresApproval: true,
+      approval: ({ userId, muted }) => muted ? `Rendre <@${userId}> muet en vocal.` : `Rétablir le micro de <@${userId}> en vocal.`,
       permission: { channel: Flags.MuteMembers },
       authorize: ({ userId }, requester) => Effect.gen(function* () {
         yield* requireMemberVoicePermission(requester, userId, Flags.MuteMembers);
@@ -2195,7 +2213,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_undeafenMember: discordTool({
       description: "Remove a server deafen.",
       inputSchema: Schema.Struct({ guildId: snowflake, userId: snowflake }),
-      requiresApproval: true,
+      approval: ({ userId }) => `Rétablir le son de <@${userId}> en vocal.`,
       permission: { channel: Flags.DeafenMembers },
       authorize: ({ userId }, requester) => Effect.gen(function* () {
         yield* requireMemberVoicePermission(requester, userId, Flags.DeafenMembers);
@@ -2224,7 +2242,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         activity: Schema.optionalKey(Schema.Literals(["watch-together", "poker-night", "betrayal-io", "fishington-io", "chess-in-the-park", "checkers-in-the-park", "blazing-v8", "letter-tiles", "words-party", "spellcast", "sketch-heads", "putt-party"]).annotate({ description: "Activity to launch" })),
         applicationId: Schema.optionalKey(snowflake.annotate({ description: "Raw Discord application ID of an activity, for activities not in the list (overrides activity)" })),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, activity, applicationId }) => `Lancer l'activité \`${applicationId ?? activity ?? "par défaut"}\` dans <#${channelId}>.`,
       permission: { channel: Flags.Connect | Flags.CreateInstantInvite | Flags.UseEmbeddedActivities },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.Connect | Flags.CreateInstantInvite | Flags.UseEmbeddedActivities),
       execute: ({ guildId, channelId, activity, applicationId }) => Effect.gen(function* () {
@@ -2273,7 +2291,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_moveAllMembers: discordTool({
       description: "Move all members between voice channels.",
       inputSchema: Schema.Struct({ guildId: snowflake, fromChannelId: snowflake, toChannelId: snowflake }),
-      requiresApproval: true,
+      approval: ({ fromChannelId, toChannelId }) => `Déplacer tous les membres de <#${fromChannelId}> vers <#${toChannelId}>.`,
       permission: { channel: Flags.MoveMembers },
       authorize: ({ fromChannelId, toChannelId }, requester) => Effect.gen(function* () {
         // Require both voice channels and the hierarchy over every moved member:
@@ -2323,7 +2341,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         unique: Schema.optionalKey(Schema.Boolean),
         reason: Schema.optionalKey(auditReason),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, maxAge, maxUses, temporary, reason }) => `Créer une invitation pour <#${channelId}>${maxAge === undefined ? "" : maxAge === 0 ? ", sans expiration" : `, valable ${formatSeconds(maxAge)}`}${maxUses === undefined || maxUses === 0 ? "" : `, limitée à ${String(maxUses)} utilisation(s)`}${temporary === true ? ", avec adhésion temporaire" : ""}.${reasonLine(reason)}`,
       permission: { channel: Flags.CreateInstantInvite },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.CreateInstantInvite),
       execute: ({ channelId, maxAge = 86_400, maxUses = 0, temporary, unique, reason }) => Effect.gen(function* () {
@@ -2348,7 +2366,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getWebhooks: discordTool({
       description: "List the webhooks of a channel.",
       inputSchema: Schema.Struct({ channelId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { channel: Flags.ManageWebhooks },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ManageWebhooks),
       execute: ({ channelId }) => Effect.gen(function* () {
@@ -2376,7 +2394,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
         avatarUrl: Schema.optionalKey(httpUrl),
       }),
-      requiresApproval: true,
+      approval: ({ channelId, name }) => `Créer le webhook « ${name} » dans <#${channelId}>.`,
       permission: { channel: Flags.ManageWebhooks },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ManageWebhooks),
       execute: ({ channelId, name, avatarUrl }) => Effect.gen(function* () {
@@ -2409,7 +2427,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         threadName: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)).annotate({ description: "Create a post in a forum or media channel" })),
         appliedTags: Schema.optionalKey(Schema.Array(snowflake).check(Schema.isMaxLength(5))),
       }),
-      requiresApproval: true,
+      approval: ({ webhookId, content, username, threadId, threadName }) => `Envoyer un message avec le webhook \`${webhookId}\`${username === undefined ? "" : ` sous le nom « ${username} »`}${threadId === undefined ? "" : ` dans <#${threadId}>`}${threadName === undefined ? "" : ` en créant le post « ${threadName} »`}.${quote(content)}`,
       permission: { channel: Flags.ManageWebhooks | Flags.SendMessages },
       authorize: ({ webhookId, threadId }, requester) => requireWebhookPermission(requester, { webhookId, threadId }, Flags.ManageWebhooks | Flags.SendMessages),
       execute: ({ webhookId, content, username, avatarUrl, threadId, threadName, appliedTags }) => Effect.gen(function* () {
@@ -2433,7 +2451,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
     discord_getGuildEmojis: discordTool({
       description: "List custom guild emojis.",
       inputSchema: Schema.Struct({ guildId: snowflake }),
-      requiresApproval: false,
+      approval: null,
       permission: { guild: 0n },
       execute: ({ guildId }) => Effect.gen(function* () {
         // Fetch guild emojis and return their display syntax and image URLs:
@@ -2458,7 +2476,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         name: Schema.String.check(Schema.isPattern(/^[a-z0-9_]{2,32}$/u)).annotate({ description: "Emoji name (2-32 characters: letters, numbers, underscores)" }),
         imageUrl: httpUrl.annotate({ description: "Image URL for the emoji (max 256 KB)" }),
       }),
-      requiresApproval: true,
+      approval: ({ name, imageUrl }) => `Créer l'emoji \`:${name}:\` à partir de ${imageUrl}.`,
       permission: { guild: Flags.CreateGuildExpressions },
       execute: ({ guildId, name, imageUrl }) => Effect.gen(function* () {
         // Download the public image and upload it as a custom emoji in the target guild:
@@ -2488,7 +2506,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         channelId: Schema.optionalKey(snowflake.annotate({ description: "Voice or stage channel ID for the event (provide either channelId or location)" })),
         location: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100)).annotate({ description: "External location description (provide either channelId or location)" })),
       }),
-      requiresApproval: true,
+      approval: ({ name, startAt, durationMinutes, channelId, location }) => `Planifier l'événement « ${name} » le ${discordTime(startAt)}${durationMinutes === undefined ? "" : ` pendant ${formatSeconds(durationMinutes * 60)}`}${channelId === undefined ? "" : ` dans <#${channelId}>`}${location === undefined ? "" : ` à « ${location} »`}.`,
       permission: { guild: Flags.CreateEvents },
       authorize: ({ channelId }, requester) => Effect.gen(function* () {
         // Require the permissions to host the event in its voice or stage channel:

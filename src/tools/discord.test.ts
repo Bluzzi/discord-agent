@@ -1,7 +1,7 @@
 import type { GuildMember } from "discord.js";
 import { assert, describe, it } from "@effect/vitest";
 import { DiscordClient } from "#/integrations/discord.client";
-import { validateDiscordApprovalAction } from "#/integrations/discord.helper-approval";
+import { authorizeDiscordTool } from "#/integrations/discord.helper-permissions";
 import { makeDiscordTools } from "#/tools/discord";
 import { Client, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import { Effect, Layer } from "effect";
@@ -33,22 +33,19 @@ const makeMember = ({ id = "42", highestPosition = 10, permissions = PermissionF
 // Provide a client without connecting to Discord:
 const testLayer = Layer.succeed(DiscordClient, new Client({ intents: [] }));
 
-const validate = (name: string, input: unknown, member: GuildMember) => Effect.gen(function* () {
+const validate = (name: "discord_deleteRole" | "discord_editRole", input: Record<string, unknown>, member: GuildMember) => Effect.gen(function* () {
   const tools = yield* makeDiscordTools();
-  return yield* validateDiscordApprovalAction(tools, name, input, member);
+  yield* authorizeDiscordTool(tools[name], input, member);
 });
 
 const failureTag = <A, E extends { _tag: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.flip(effect).pipe(Effect.map((error) => error._tag));
 
-describe("validateDiscordApprovalAction", () => {
+describe("authorizeDiscordTool", () => {
   it.effect("accepts a mutation the requester may perform", () => Effect.gen(function* () {
-    const args = yield* validate("discord_deleteRole", { guildId, roleId: "2001" }, makeMember());
-    assert.deepStrictEqual(args, { guildId, roleId: "2001" });
+    yield* validate("discord_deleteRole", { guildId, roleId: "2001" }, makeMember());
   }).pipe(Effect.provide(testLayer)));
 
-  it.effect("refuses read tools, unknown tools and invalid identifiers", () => Effect.gen(function* () {
-    assert.strictEqual(yield* failureTag(validate("discord_getRoles", { guildId }, makeMember())), "DiscordPermissionDenied");
-    assert.strictEqual(yield* failureTag(validate("unknownTool", {}, makeMember())), "DiscordPermissionDenied");
+  it.effect("refuses invalid identifiers", () => Effect.gen(function* () {
     assert.strictEqual(yield* failureTag(validate("discord_deleteRole", { guildId, roleId: "not-a-snowflake" }, makeMember())), "SchemaError");
   }).pipe(Effect.provide(testLayer)));
 
