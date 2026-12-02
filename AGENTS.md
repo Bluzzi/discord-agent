@@ -4,15 +4,6 @@ Discord Agent is a conversational bot. Mention it to get a concise answer that f
 
 Consult [README.md](README.md) for details about the bot's features and service architecture, including cloud infrastructure and external services.
 
-## Skills for Claude agents
-
-The project skills live in `.agents/skills/`. Claude Code only discovers skills in `.claude/skills/`. If you are a Claude agent and `.claude/skills` does not exist, link it to `.agents/skills` before starting the task, then tell the user that the skills will load in the next session:
-
-- macOS and Linux: `mkdir -p .claude && ln -s ../.agents/skills .claude/skills`
-- Windows (PowerShell, a directory junction needs no administrator rights): `New-Item -ItemType Directory -Force .claude; New-Item -ItemType Junction -Path .claude\skills -Target "$PWD\.agents\skills"`
-
-`.gitignore` excludes `.claude/skills`, so the link stays local. Never commit it, and never copy the skills instead of linking them.
-
 ## Learning more about Effect
 
 This repository uses the Effect Typescript library.
@@ -71,3 +62,12 @@ Run these commands after changing code and fix any errors they report.
 - The `webfetch` and `websearch` tools follow OpenCode's implementations. Use OpenCode as the preferred open-source reference when maintaining these tools. [OpenCode tools documentation](https://opencode.ai/docs/tools/#web)
 - Environment variables are listed and documented in [src/utils/env.ts](src/utils/env.ts).
 - The project uses PostgreSQL with Drizzle ORM (`drizzle-orm`). The database connection is configured in [src/integrations/postgres.client.ts](src/integrations/postgres.client.ts), and [src/tables](src/tables) defines one table per file. [Drizzle PostgreSQL documentation](https://orm.drizzle.team/docs/get-started-postgresql)
+
+## Skills for Claude agents
+
+The project skills live in `.agents/skills/`. Claude Code only discovers skills in `.claude/skills/`. If you are a Claude agent and `.claude/skills` does not exist, link it to `.agents/skills` before starting the task, then tell the user that the skills will load in the next session:
+
+- macOS and Linux: `mkdir -p .claude && ln -s ../.agents/skills .claude/skills`
+- Windows (PowerShell, a directory junction needs no administrator rights): `New-Item -ItemType Directory -Force .claude; New-Item -ItemType Junction -Path .claude\skills -Target "$PWD\.agents\skills"`
+
+Then make sure the root `.gitignore` contains `**/.claude/` (add it if missing), so the link stays local. Never commit it, and never copy the skills instead of linking them.
