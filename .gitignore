@@ -23,4 +23,4 @@
 **/.DS_Store
 
 # Local link to .agents/skills for Claude agents (see AGENTS.md):
-/.claude/skills
+**/.claude/
