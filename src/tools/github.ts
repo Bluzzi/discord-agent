@@ -214,6 +214,53 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         return { number, title, state, body, html_url, is_pr: issue.pull_request !== undefined, comments, files };
       }),
     }),
+    github_listCommits: effectTool({
+      description: "List the latest commits of a public GitHub repository with their titles and tags. Tags are matched from the repository's first 100 tags.",
+      inputSchema: Schema.Struct({
+        owner,
+        repo,
+        ref: Schema.optionalKey(gitRef.annotate({ description: "Branch, tag or SHA to start from. Defaults to the repository's default branch." })),
+        limit: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(100)).annotate({ default: 20 }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
+      }),
+      execute: ({ owner, repo, ref, limit }) => Effect.gen(function* () {
+        // Fetch the latest commits and the tags in parallel:
+        const [{ data: commits }, { data: tags }] = yield* Effect.all([
+          tryGithub((signal) => octokit.rest.repos.listCommits({ owner, repo, sha: ref, per_page: limit, request: { signal } })).pipe(retryTransient),
+          tryGithub((signal) => octokit.rest.repos.listTags({ owner, repo, per_page: 100, request: { signal } })).pipe(retryTransient),
+        ], { concurrency: "unbounded" });
+
+        // Attach the tag names pointing to each commit:
+        return commits.map(({ sha, commit, author }) => ({
+          sha,
+          title: commit.message.split("\n")[0],
+          tags: tags.filter((tag) => tag.commit.sha === sha).map((tag) => tag.name),
+          author: author?.login ?? commit.author?.name,
+          date: commit.author?.date,
+        }));
+      }),
+    }),
+    github_getCommit: effectTool({
+      description: "Read a public GitHub commit with its message and changed files with patch excerpts.",
+      inputSchema: Schema.Struct({
+        owner,
+        repo,
+        ref: gitRef.annotate({ description: "Commit SHA, branch or tag" }),
+      }),
+      execute: ({ owner, repo, ref }) => Effect.gen(function* () {
+        // Read the commit and bound each file patch:
+        const { data } = yield* tryGithub((signal) => octokit.rest.repos.getCommit({ owner, repo, ref, request: { signal } })).pipe(retryTransient);
+        const { sha, commit, author, stats, html_url } = data;
+        return {
+          sha,
+          message: commit.message,
+          author: author?.login ?? commit.author?.name,
+          date: commit.author?.date,
+          stats,
+          html_url,
+          files: data.files?.map(({ filename, status, additions, deletions, patch }) => ({ filename, status, additions, deletions, patch_excerpt: patch?.slice(0, 1500) })),
+        };
+      }),
+    }),
     github_compareCommits: effectTool({
       description: "Compare two refs of a public GitHub repository and list the commits and changed files with patch excerpts. Returns at most 250 commits and 300 files.",
       inputSchema: Schema.Struct({
