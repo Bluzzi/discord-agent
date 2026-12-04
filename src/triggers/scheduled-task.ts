@@ -171,7 +171,7 @@ export const scheduledTaskTrigger = Effect.all([
 
                 Tu agis avec les permissions de <@${requester.id}>, la dernière personne qui a créé ou modifié la tâche.
 
-                Pour publier un résultat, utilise \`discord_sendMessage\`, par défaut dans le salon de la tâche. N'envoie rien si le prompt ne demande rien à publier et qu'il n'y a rien d'utile à signaler.
+                Ton texte de réponse n'est lu par personne : seuls tes outils d'envoi Discord publient un message, comme \`discord_sendMessage\` ou \`discord_sendRichMessage\` pour un embed, par défaut dans le salon de la tâche. Publie uniquement ce que le prompt demande. S'il n'y a rien à publier, n'envoie aucun message, sauf si le prompt demande explicitement de le signaler.
               </tache>
 
               <note>
