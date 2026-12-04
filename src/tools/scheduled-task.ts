@@ -15,7 +15,7 @@ const cron = Schema.String.check(Schema.makeFilter((value: string) => Result.isS
 const taskFields = {
   guildId: snowflake,
   channelId: snowflake.annotate({ description: "Channel where the task posts by default, usually the current channel" }),
-  prompt: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "Instructions you will execute at each run" }),
+  prompt: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "Instructions you will execute at each run. Each run receives the task note and can replace it with `task_updateNote` to remember state for the next runs, so never store state in Discord messages" }),
   schedule: Schema.Union([
     Schema.Struct({ cron: cron.annotate({ description: "Recurring 5-field cron expression in the guild timezone" }) }),
     Schema.Struct({ runAt: isoDateTime.annotate({ description: "Single run date (ISO 8601 with offset)" }) }),
