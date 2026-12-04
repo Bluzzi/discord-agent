@@ -214,5 +214,28 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         return { number, title, state, body, html_url, is_pr: issue.pull_request !== undefined, comments, files };
       }),
     }),
+    github_compareCommits: effectTool({
+      description: "Compare two refs of a public GitHub repository and list the commits and changed files with patch excerpts. Returns at most 250 commits and 300 files.",
+      inputSchema: Schema.Struct({
+        owner,
+        repo,
+        base: gitRef.annotate({ description: "Starting branch, tag or commit SHA" }),
+        head: gitRef.annotate({ description: "Ending branch, tag or commit SHA" }),
+      }),
+      execute: ({ owner, repo, base, head }) => Effect.gen(function* () {
+        // Compare the refs and keep the first line of each commit message:
+        const { data } = yield* tryGithub((signal) => octokit.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${base}...${head}`, request: { signal } })).pipe(retryTransient);
+        const { status, ahead_by, behind_by, total_commits, html_url } = data;
+        return {
+          status,
+          ahead_by,
+          behind_by,
+          total_commits,
+          html_url,
+          commits: data.commits.map(({ sha, commit, author }) => ({ sha, message: commit.message.split("\n")[0], author: author?.login ?? commit.author?.name, date: commit.author?.date })),
+          files: data.files?.map(({ filename, status, additions, deletions, patch }) => ({ filename, status, additions, deletions, patch_excerpt: patch?.slice(0, 1500) })),
+        };
+      }),
+    }),
   };
 });
