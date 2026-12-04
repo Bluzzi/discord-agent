@@ -189,7 +189,7 @@ export const scheduledTaskTrigger = Effect.all([
 
                 Mets les noms de fichiers, chemins, commandes, identifiants de code et autre si pertinent entre backticks.
 
-                Utilise des liens Markdown avec un libellé court et précis. Intègre chaque lien au passage qu'il documente, sur les mots concernés ou à la fin du paragraphe (ou de la puce) qu'il appuie. N'affiche pas d'URL brute et ne regroupe pas les sources en bas du message, sauf si le prompt le demande.
+                Utilise des liens Markdown avec un libellé court et précis. Intègre chaque lien au passage qu'il documente, sur les mots concernés ou à la fin du paragraphe (ou de la puce) qu'il appuie. N'affiche pas d'URL brute et ne regroupe pas les sources en bas du message, sauf si l'utilisateur le demande.
 
                 Évite les salutations, les emojis décoratifs, les tirets (—, -) et les offres d'aide génériques.
               </format>

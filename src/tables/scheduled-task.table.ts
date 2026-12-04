@@ -1,4 +1,4 @@
-import { columns } from "#/integrations/postgres.helper-timestamps";
+import { columns, utcNow } from "#/integrations/postgres.helper-timestamps";
 import { sql } from "drizzle-orm";
 import { check, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
@@ -13,6 +13,7 @@ export const tableScheduledTask = pgTable("scheduled_task", {
   lastRunAt: timestamp("last_run_at"),
   createdBy: text("created_by").notNull(),
   updatedBy: text("updated_by").notNull(),
+  updatedByAt: timestamp("updated_by_at").notNull().default(utcNow),
   deletedBy: text("deleted_by"),
   deletedAt: timestamp("deleted_at"),
 

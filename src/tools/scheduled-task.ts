@@ -58,6 +58,7 @@ export const makeScheduledTaskTools = Effect.fn("makeScheduledTaskTools")(functi
           lastRunAt: task.lastRunAt?.toISOString() ?? null,
           createdBy: task.createdBy,
           updatedBy: task.updatedBy,
+          updatedByAt: task.updatedByAt.toISOString(),
         }));
       }),
     }),
@@ -89,8 +90,9 @@ export const makeScheduledTaskTools = Effect.fn("makeScheduledTaskTools")(functi
       permission: { guild: 0n },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.ViewChannel),
       execute: ({ taskId, guildId, channelId, prompt, schedule }, { requester }) => Effect.gen(function* () {
+        const updatedByAt = DateTime.toDateUtc(yield* DateTime.now);
         const [task] = yield* tryPostgres(() => postgres.update(tableScheduledTask)
-          .set({ channelId, prompt, ...toScheduleColumns(schedule), updatedBy: requester.id })
+          .set({ channelId, prompt, ...toScheduleColumns(schedule), updatedBy: requester.id, updatedByAt })
           .where(and(eq(tableScheduledTask.id, taskId), eq(tableScheduledTask.guildId, guildId), isNull(tableScheduledTask.deletedAt)))
           .returning({ id: tableScheduledTask.id }));
         if (task === undefined) return yield* new ScheduledTaskError({ message: "Task not found" });
