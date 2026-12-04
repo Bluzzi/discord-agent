@@ -18,6 +18,7 @@ import { discordMessageSyncTrigger } from "#/triggers/discord-message-sync";
 import { discordPresenceTrigger } from "#/triggers/discord-presence";
 import { discordVoiceMinuteTrigger } from "#/triggers/discord-voice-minute";
 import { openRouterQuotaTrigger } from "#/triggers/openrouter-quota";
+import { scheduledTaskTrigger } from "#/triggers/scheduled-task";
 import { env } from "#/utils/env";
 import { loggerLayer } from "#/utils/logger";
 import { Triggers } from "#/utils/trigger";
@@ -45,6 +46,7 @@ const main = Effect.gen(function* () {
   yield* discordMessageSyncTrigger;
   yield* discordVoiceMinuteTrigger;
   yield* openRouterQuotaTrigger;
+  yield* scheduledTaskTrigger;
 
   // Connect to Discord:
   const DISCORD_BOT_TOKEN = yield* env.DISCORD_BOT_TOKEN;

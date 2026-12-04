@@ -46,7 +46,7 @@ The model calls the tools with an `approval` like any other tool. `toDiscordMess
 
 1. `authorizeDiscordTool` checks the requester's permissions. A refused action sends no approval request.
 2. An embed with the `approval` text and the **Annuler** and **Approuver** buttons is sent in the conversation channel, one per tool call.
-3. The tool waits up to one minute for a click from the original requester. A cancellation returns `{ status: "refused", reason }` and a timeout `{ status: "not_approved", reason }` to the model. The description of each tool that needs approval tells the model so.
+3. The tool waits for a click from the original requester, up to one minute by default (`approvalTimeoutMinutes`). A cancellation returns `{ status: "refused", reason }` and a timeout `{ status: "not_approved", reason }` to the model. The description of each tool that needs approval tells the model so.
 4. After approval, the requester's current membership is fetched, `authorizeDiscordTool` runs again, and the tool executes. The model receives its result, and the embed footer shows the outcome.
 
 A pending approval lives only in the reply's fiber: a restart abandons it.

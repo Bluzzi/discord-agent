@@ -172,9 +172,10 @@ export const authorizeDiscordTool = Effect.fnUntraced(function* (tool: AnyDiscor
 });
 
 /** Adapt the Discord tools offered for a message: mutations other than messages wait for the requester's approval */
-export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requester }: { message: Message<true>; requester: GuildMember }) => {
+export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requester, approvalTimeoutMinutes = 1 }: { message: Message<true>; requester: GuildMember; approvalTimeoutMinutes?: number }) => {
   const messageTools: Record<string, AnyEffectTool<DiscordClient>> = {};
-  const approvalTimeoutMs = 60_000;
+  const approvalTimeoutMs = approvalTimeoutMinutes * 60_000;
+  const approvalTimeoutLabel = approvalTimeoutMinutes === 1 ? "one minute" : `${String(approvalTimeoutMinutes)} minutes`;
   const approveButtonId = "discord-approval:approve";
   const cancelButtonId = "discord-approval:cancel";
 
@@ -205,7 +206,7 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
           return result;
         }
 
-        // Ask the requester to approve the action within one minute:
+        // Ask the requester to approve the action before the timeout:
         const expiresAtSeconds = Math.floor(((yield* Clock.currentTimeMillis) + approvalTimeoutMs) / 1000);
         const embed = new EmbedBuilder().setTitle("Approbation requise").setDescription(dedent`
           ${tool.approval(resolvedInput, requester).slice(0, 3800)}
@@ -228,7 +229,7 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
         })).pipe(Effect.option, Effect.onInterrupt(() => closeApproval("Demande interrompue")));
         if (Option.isNone(click)) {
           yield* closeApproval("Demande expirée");
-          return { status: "not_approved", reason: `<@${requester.id}> (the author of the target message) did not answer the approval request within one minute, so the action was not executed.` };
+          return { status: "not_approved", reason: `<@${requester.id}> (the author of the target message) did not answer the approval request within ${approvalTimeoutLabel}, so the action was not executed.` };
         }
         if (click.value.customId === cancelButtonId) {
           yield* tryDiscord(() => click.value.deferUpdate()).pipe(Effect.ignore);
@@ -250,4 +251,31 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
   }
 
   return messageTools;
+};
+
+/** Adapt the Discord tools offered for a scheduled task: every action checks the requester's permissions and runs without approval */
+export const toDiscordScheduledTaskTools = (tools: DiscordToolSet, { requester, channelId }: { requester: GuildMember; channelId: string }) => {
+  const taskTools: Record<string, AnyEffectTool<DiscordClient>> = {};
+
+  for (const name of getOfferedDiscordToolNames(tools, requester)) {
+    const tool: AnyDiscordTool | undefined = tools[name];
+    if (tool === undefined || name === "discord_sendReply") continue;
+
+    taskTools[name] = {
+      description: tool.description,
+      inputSchema: getDiscordReplyToolInputSchema(tool),
+      execute: (input: Record<string, unknown>, options: ToolExecutionOptions) => Effect.gen(function* () {
+        // Restrict attachments to the task channel:
+        if (name === "discord_sendMessage" && input.attachments !== undefined && input.channelId !== channelId) return yield* denied();
+
+        // Check the requester's permissions on every target, then run the action:
+        const resolvedInput = resolveDiscordReplyToolInput(tool, input, requester.guild.id);
+        yield* authorizeDiscordTool(tool, resolvedInput, requester);
+        const result: unknown = yield* tool.execute(resolvedInput, { ...options, requester });
+        return result;
+      }),
+    };
+  }
+
+  return taskTools;
 };
