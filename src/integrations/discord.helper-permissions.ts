@@ -251,3 +251,30 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
 
   return messageTools;
 };
+
+/** Adapt the Discord tools offered for a scheduled task: every action checks the requester's permissions and runs without approval */
+export const toDiscordScheduledTaskTools = (tools: DiscordToolSet, { requester, channelId }: { requester: GuildMember; channelId: string }) => {
+  const taskTools: Record<string, AnyEffectTool<DiscordClient>> = {};
+
+  for (const name of getOfferedDiscordToolNames(tools, requester)) {
+    const tool: AnyDiscordTool | undefined = tools[name];
+    if (tool === undefined || name === "discord_sendReply") continue;
+
+    taskTools[name] = {
+      description: tool.description,
+      inputSchema: getDiscordReplyToolInputSchema(tool),
+      execute: (input: Record<string, unknown>, options: ToolExecutionOptions) => Effect.gen(function* () {
+        // Restrict attachments to the task channel:
+        if (name === "discord_sendMessage" && input.attachments !== undefined && input.channelId !== channelId) return yield* denied();
+
+        // Check the requester's permissions on every target, then run the action:
+        const resolvedInput = resolveDiscordReplyToolInput(tool, input, requester.guild.id);
+        yield* authorizeDiscordTool(tool, resolvedInput, requester);
+        const result: unknown = yield* tool.execute(resolvedInput, { ...options, requester });
+        return result;
+      }),
+    };
+  }
+
+  return taskTools;
+};

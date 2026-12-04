@@ -204,6 +204,13 @@
       "when": 1795997032960,
       "tag": "0028_dizzy_ben_parker",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796398011744,
+      "tag": "0029_panoramic_whizzer",
+      "breakpoints": true
     }
   ]
 }

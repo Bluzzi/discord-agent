@@ -7,6 +7,7 @@ export const aiCauseEnum = pgEnum("ai_cause", [
   "discord_presence",
   "consolidate_user_memory",
   "clean_up_skills",
+  "scheduled_task",
 ]);
 
 export const tableModelUsage = pgTable("model_usage", {
