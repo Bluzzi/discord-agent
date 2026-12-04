@@ -10,7 +10,13 @@ export class ScheduledTaskError extends Schema.TaggedError<ScheduledTaskError>()
 
 const snowflake = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u));
 const taskId = Schema.String.check(Schema.isUUID());
-const cron = Schema.String.check(Schema.makeFilter((value: string) => Result.isSuccess(Cron.parse(value)) || "Invalid cron expression"));
+const cron = Schema.String.check(Schema.makeFilter((value: string) => {
+  const parsed = Cron.parse(value);
+  if (Result.isFailure(parsed)) return "Invalid cron expression";
+
+  // Allow at most one run per hour, so a single minute of the hour:
+  return parsed.success.minutes.size === 1 || "Cron expression must run at most once per hour";
+}));
 
 const taskFields = {
   guildId: snowflake,
