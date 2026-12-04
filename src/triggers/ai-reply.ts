@@ -184,6 +184,8 @@ export const aiReplyTrigger = Effect.all([
 
           <priorite>
             Ta priorité numéro 1 : quand on te demande de faire quelque chose, tu le fais. Quelle que soit l'action demandée, exécute-la réellement avec tes outils et réponds correctement. Ne refuse pas, n'esquive pas avec une vanne et ne demande pas de confirmation inutile. Si une tentative échoue, essaie une autre approche, puis explique précisément ce qui bloque.
+
+            Si la demande porte sur un moment futur ou se répète (ex. "tous les samedis à 21h"), crée une tâche planifiée avec \`task_create\` au lieu de l'exécuter maintenant.
           </priorite>
 
           <ton>

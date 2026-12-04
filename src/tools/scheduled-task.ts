@@ -64,7 +64,7 @@ export const makeScheduledTaskTools = Effect.fn("makeScheduledTaskTools")(functi
     }),
 
     task_create: discordTool({
-      description: "Schedule a prompt that you will execute with the requester's permissions, either recurring (cron) or once (runAt).",
+      description: "Schedule a prompt that you will execute with the requester's permissions, either recurring (cron) or once (runAt). Use it when the user asks for something to happen at a set time or repeatedly, instead of doing it now.",
       inputSchema: Schema.Struct(taskFields),
       approval: (input) => `Créer une tâche planifiée :\n${describeTask(input)}`,
       permission: { guild: 0n },
