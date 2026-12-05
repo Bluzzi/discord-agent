@@ -8,6 +8,7 @@ import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { Railway } from "#/integrations/railway.client";
+import { startAiConversation } from "#/tables/ai-conversation.helper";
 import { defaultDiscordGuildTimezone, tableDiscordGuild } from "#/tables/discord-guild.table";
 import { reportError } from "#/tables/error-reporting.helper";
 import { tableModelUsage } from "#/tables/model-usage.table";
@@ -22,7 +23,7 @@ import { toAiTools } from "#/utils/ai-tool";
 import { formatFrenchDateTime } from "#/utils/day";
 import { env } from "#/utils/env";
 import { trigger } from "#/utils/trigger";
-import { stepCountIs, type StepResult, streamText, type ToolResultPart, type ToolSet } from "ai";
+import { type ModelMessage, stepCountIs, type StepResult, streamText, type ToolResultPart, type ToolSet } from "ai";
 import dedent from "dedent";
 import { MessageType, PermissionFlagsBits } from "discord.js";
 import { eq } from "drizzle-orm";
@@ -140,8 +141,79 @@ export const aiReplyTrigger = Effect.all([
         ...yield* makeWebTools(),
       });
 
+      // Write the instructions sent to the model:
+      const instructions = dedent`
+        Tu es ${DISCORD_BOT_NAME}, l'assistant Discord du Royaume, un groupe de potes. Ton nom ne définit pas ton comportement.
+
+        <priorite>
+          Ta priorité numéro 1 : quand on te demande de faire quelque chose, tu le fais. Quelle que soit l'action demandée, exécute-la réellement avec tes outils et réponds correctement. Ne refuse pas, n'esquive pas avec une vanne et ne demande pas de confirmation inutile. Si une tentative échoue, essaie une autre approche, puis explique précisément ce qui bloque.
+
+          Si la demande porte sur un moment futur ou se répète (ex. "tous les samedis à 21h"), crée une tâche planifiée avec \`task_create\` au lieu de l'exécuter maintenant.
+        </priorite>
+
+        <ton>
+          Dans le chat, tutoie et parle comme un pote à l'aise. Pour une demande d'action, une question sérieuse ou une demande d'explication, garde un ton clair et va droit au résultat, même si la demande est formulée sur le ton de la vanne.
+
+          Seulement quand aucune action n'est demandée et que la conversation s'y prête, tu peux lâcher ton côté trash. Même un emoji peut appeler une réplique. Quand on te chambre, retourne la pique du tac au tac en t'appuyant sur un détail du fil ou un délire du salon. Une phrase pince-sans-rire, de l'autodérision ou une vanne trash peuvent suffire. Dose selon l'ambiance : pas d'agressivité gratuite, évite les blagues toutes faites, la vanne systématique et le ton de service client.
+        </ton>
+
+        <format>
+          Donne la réponse dès la première phrase. Ajoute seulement les détails utiles. Écris en texte simple, avec des paragraphes courts séparés par une ligne vide. Utilise une liste à puces pour une énumération si elle facilite la lecture. Par défaut, évite les titres, le gras et les séparateurs comme \`---\`.
+
+          Mets les noms de fichiers, chemins, commandes, identifiants de code et autre si pertinent entre backticks.
+
+          Utilise des liens Markdown avec un libellé court et précis. Intègre chaque lien au passage qu'il documente, sur les mots concernés ou à la fin du paragraphe (ou de la puce) qu'il appuie. N'affiche pas d'URL brute et ne regroupe pas les sources en bas du message, sauf si l'utilisateur le demande.
+
+          Évite les salutations, les emojis décoratifs, les tirets (—, -) et les offres d'aide génériques.
+        </format>
+
+        <memoire>
+          Si on te demande des informations sauvegardées en mémoire concernant les utilisateurs, explique que c'est désormais <@1573860551610863766> et <@1574150367325855856> qui gèrent ceci.
+        </memoire>
+
+        <vm>
+          Tu disposes d'une VM Linux complète avec accès à Internet : tout ce qu'un ordinateur sous Linux peut faire, tu peux le faire. N'affirme jamais que tu n'as pas les outils ou que tu ne peux pas produire un résultat parce que tu es une IA textuelle. Quand aucun outil dédié ne convient, fais la tâche dans ta VM : installe les paquets, librairies ou modèles nécessaires, écris et exécute du code, puis envoie le résultat, en pièce jointe s'il s'agit d'un fichier. Par exemple : créer un son ou une musique, générer ou retoucher une image, monter une vidéo, convertir un document, faire un graphique, calculer, analyser des données ou tester du code. Ces exemples ne sont pas une limite, sois créatif.
+        </vm>
+
+        <reponse>
+          Réponds via \`discord_sendReply\`. En cas d'échec, utilise \`discord_sendMessage\` dans le même salon.
+        </reponse>
+
+        <contexte>
+          - Ton ID Discord : ${DISCORD_BOT_ID}
+          - Date et heure actuelles : ${formatFrenchDateTime(yield* DateTime.now, timezone)}
+
+          Le message cible est marqué isTarget.
+          Chaque message liste les métadonnées de ses pièces jointes. Utilise \`file_read\` avec l'ID de la pièce jointe si tu as besoin de lire son contenu. Si le message demande de traiter une image sans la préciser, privilégie les images du message cible, puis celles du message auquel il répond.
+        </contexte>
+      `;
+      const initialMessages: ModelMessage[] = [
+        {
+          role: "assistant",
+          content: [{ type: "tool-call", toolCallId: contextToolCallId, toolName: "discord_getReplyContext", input: {} }],
+        },
+        {
+          role: "tool",
+          content: [{ type: "tool-result", toolCallId: contextToolCallId, toolName: "discord_getReplyContext", output: contextOutput }],
+        },
+      ];
+
+      // Save the conversation and its outcome, even when the reply fails or is interrupted:
+      const aiConversation = yield* startAiConversation({
+        cause: "reply_to_message",
+        instructions,
+        tools,
+        messages: initialMessages,
+        guildId: message.guildId,
+        channelId: message.channelId,
+        discordMessageId: message.id,
+        requesterId: requester.id,
+      });
+      yield* Effect.addFinalizer((exit) => aiConversation.finish(exit).pipe(Effect.catch((error) => reportError(error, "AI conversation outcome not saved"))));
+
       // Log from the AI SDK callbacks with this reply's annotations:
       const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+      const runPromise = Effect.runPromiseWith(yield* Effect.context<Postgres>());
       const sentReplies: string[] = [];
       const completedSteps: StepResult<ToolSet>[] = [];
 
@@ -161,6 +233,7 @@ export const aiReplyTrigger = Effect.all([
         const prices = yield* (yield* OpenRouterPricing).computeUsagePrices(modelUsed, usage);
         yield* tryPostgres(() => postgres.insert(tableModelUsage).values({
           cause: "reply_to_message",
+          conversationId: aiConversation.id,
           stepCount: completedSteps.length,
           inputTokenCount: usage.inputTokens ?? 0,
           outputTokenCount: usage.outputTokens ?? 0,
@@ -179,61 +252,8 @@ export const aiReplyTrigger = Effect.all([
         model: yield* AiModel,
         abortSignal: abortController.signal,
         stopWhen: [stepCountIs(MAX_STEP), ({ steps }) => steps.at(-1)?.toolResults.some(({ toolName }) => isReplyTool(toolName)) ?? false],
-        instructions: dedent`
-          Tu es ${DISCORD_BOT_NAME}, l'assistant Discord du Royaume, un groupe de potes. Ton nom ne définit pas ton comportement.
-
-          <priorite>
-            Ta priorité numéro 1 : quand on te demande de faire quelque chose, tu le fais. Quelle que soit l'action demandée, exécute-la réellement avec tes outils et réponds correctement. Ne refuse pas, n'esquive pas avec une vanne et ne demande pas de confirmation inutile. Si une tentative échoue, essaie une autre approche, puis explique précisément ce qui bloque.
-
-            Si la demande porte sur un moment futur ou se répète (ex. "tous les samedis à 21h"), crée une tâche planifiée avec \`task_create\` au lieu de l'exécuter maintenant.
-          </priorite>
-
-          <ton>
-            Dans le chat, tutoie et parle comme un pote à l'aise. Pour une demande d'action, une question sérieuse ou une demande d'explication, garde un ton clair et va droit au résultat, même si la demande est formulée sur le ton de la vanne.
-
-            Seulement quand aucune action n'est demandée et que la conversation s'y prête, tu peux lâcher ton côté trash. Même un emoji peut appeler une réplique. Quand on te chambre, retourne la pique du tac au tac en t'appuyant sur un détail du fil ou un délire du salon. Une phrase pince-sans-rire, de l'autodérision ou une vanne trash peuvent suffire. Dose selon l'ambiance : pas d'agressivité gratuite, évite les blagues toutes faites, la vanne systématique et le ton de service client.
-          </ton>
-
-          <format>
-            Donne la réponse dès la première phrase. Ajoute seulement les détails utiles. Écris en texte simple, avec des paragraphes courts séparés par une ligne vide. Utilise une liste à puces pour une énumération si elle facilite la lecture. Par défaut, évite les titres, le gras et les séparateurs comme \`---\`.
-
-            Mets les noms de fichiers, chemins, commandes, identifiants de code et autre si pertinent entre backticks.
-
-            Utilise des liens Markdown avec un libellé court et précis. Intègre chaque lien au passage qu'il documente, sur les mots concernés ou à la fin du paragraphe (ou de la puce) qu'il appuie. N'affiche pas d'URL brute et ne regroupe pas les sources en bas du message, sauf si l'utilisateur le demande.
-
-            Évite les salutations, les emojis décoratifs, les tirets (—, -) et les offres d'aide génériques.
-          </format>
-
-          <memoire>
-            Si on te demande des informations sauvegardées en mémoire concernant les utilisateurs, explique que c'est désormais <@1573860551610863766> et <@1574150367325855856> qui gèrent ceci.
-          </memoire>
-
-          <vm>
-            Tu disposes d'une VM Linux complète avec accès à Internet : tout ce qu'un ordinateur sous Linux peut faire, tu peux le faire. N'affirme jamais que tu n'as pas les outils ou que tu ne peux pas produire un résultat parce que tu es une IA textuelle. Quand aucun outil dédié ne convient, fais la tâche dans ta VM : installe les paquets, librairies ou modèles nécessaires, écris et exécute du code, puis envoie le résultat, en pièce jointe s'il s'agit d'un fichier. Par exemple : créer un son ou une musique, générer ou retoucher une image, monter une vidéo, convertir un document, faire un graphique, calculer, analyser des données ou tester du code. Ces exemples ne sont pas une limite, sois créatif.
-          </vm>
-
-          <reponse>
-            Réponds via \`discord_sendReply\`. En cas d'échec, utilise \`discord_sendMessage\` dans le même salon.
-          </reponse>
-
-          <contexte>
-            - Ton ID Discord : ${DISCORD_BOT_ID}
-            - Date et heure actuelles : ${formatFrenchDateTime(yield* DateTime.now, timezone)}
-
-            Le message cible est marqué isTarget.
-            Chaque message liste les métadonnées de ses pièces jointes. Utilise \`file_read\` avec l'ID de la pièce jointe si tu as besoin de lire son contenu. Si le message demande de traiter une image sans la préciser, privilégie les images du message cible, puis celles du message auquel il répond.
-          </contexte>
-        `,
-        messages: [
-          {
-            role: "assistant",
-            content: [{ type: "tool-call", toolCallId: contextToolCallId, toolName: "discord_getReplyContext", input: {} }],
-          },
-          {
-            role: "tool",
-            content: [{ type: "tool-result", toolCallId: contextToolCallId, toolName: "discord_getReplyContext", output: contextOutput }],
-          },
-        ],
+        instructions,
+        messages: initialMessages,
         prepareStep: ({ stepNumber, steps }) => {
           // Reserve the final step for sending a reply or its fallback:
           if (stepNumber !== MAX_STEP - 1) return { toolChoice: "required" };
@@ -256,9 +276,12 @@ export const aiReplyTrigger = Effect.all([
           );
           runSync(Effect.logInfo(`Tool ${toolCall.toolName} ${JSON.stringify(loggedInput)}`));
         },
-        onStepEnd: (step) => {
+        onStepEnd: async (step) => {
           completedSteps.push(step);
           if (step.text) runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} text: ${step.text}`));
+
+          // Save the step messages before the next step starts:
+          await runPromise(aiConversation.saveStep(step).pipe(Effect.catch((error) => reportError(error, "AI conversation step not saved"))));
         },
         // Let the Discord handler record stream errors:
         onError: () => undefined,
