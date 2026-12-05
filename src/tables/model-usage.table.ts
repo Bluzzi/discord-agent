@@ -1,18 +1,11 @@
 import { columns } from "#/integrations/postgres.helper-timestamps";
-import { integer, numeric, pgEnum, pgTable, text, uuid } from "drizzle-orm/pg-core";
-
-export const aiCauseEnum = pgEnum("ai_cause", [
-  "reply_to_message",
-  "reply_decision",
-  "discord_presence",
-  "consolidate_user_memory",
-  "clean_up_skills",
-  "scheduled_task",
-]);
+import { aiCauseEnum, tableAiConversation } from "#/tables/ai-conversation.table";
+import { integer, numeric, pgTable, text, uuid } from "drizzle-orm/pg-core";
 
 export const tableModelUsage = pgTable("model_usage", {
   id: uuid("id").primaryKey().defaultRandom(),
   cause: aiCauseEnum("cause").notNull(),
+  conversationId: uuid("conversation_id").references(() => tableAiConversation.id, { onDelete: "set null" }),
   stepCount: integer("step_count"),
   inputTokenCount: integer("input_token_count").notNull(),
   outputTokenCount: integer("output_token_count").notNull(),
