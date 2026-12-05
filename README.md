@@ -5,6 +5,7 @@ Discord Agent is a conversational bot. Mention it or reply to it to get a concis
 ## Features
 
 - 🛠️ Manage channels, threads, roles, events, and more, with permission checks and approval for server changes.
+- ⏰ Schedule tasks that the bot runs on its own, once or on a recurring basis.
 - 🔎 Search the web, read source pages, and get answers with citations.
 - 🐙 Explore GitHub repositories, code, issues, and pull requests. 
 - 🔍 Get code reviews with concrete findings and suggested fixes.
