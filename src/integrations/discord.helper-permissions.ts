@@ -158,9 +158,9 @@ export const getOfferedDiscordToolNames = <Tools extends DiscordToolSet>(tools: 
 
 /** Check that the requester may run a Discord tool with this decoded input */
 export const authorizeDiscordTool = Effect.fnUntraced(function* (tool: AnyDiscordTool, input: Record<string, unknown>, requester: GuildMember) {
-  // Validate the top-level Discord identifiers before checking targets:
+  // Validate the top-level Discord identifiers before checking targets (scheduled task IDs are UUIDs):
   for (const [key, value] of Object.entries(input)) {
-    if (key.endsWith("Id") && value !== undefined) yield* parseSnowflake(value);
+    if (key.endsWith("Id") && key !== "taskId" && value !== undefined) yield* parseSnowflake(value);
   }
 
   // Reject other guilds and missing guild permissions:
