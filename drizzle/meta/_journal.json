@@ -225,6 +225,13 @@
       "when": 1796467939306,
       "tag": "0031_careless_barracuda",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796558874635,
+      "tag": "0032_even_frank_castle",
+      "breakpoints": true
     }
   ]
 }

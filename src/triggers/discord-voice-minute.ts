@@ -33,17 +33,20 @@ export const discordVoiceMinuteTrigger = Effect.gen(function* () {
 
         yield* Effect.forEach(completed, (minute) => Effect.gen(function* () {
           // Seed missing references without overwriting metadata maintained by Discord events:
-          const { guild, userId, channelId, completedAt } = minute;
+          const { guild, userId, channelId, muted, deafened, completedAt } = minute;
           const channel = guild.channels.cache.get(channelId);
           if (channel?.isVoiceBased() !== true) return;
           const member = guild.members.cache.get(userId) ?? (yield* tryDiscord(() => guild.members.fetch(userId)));
           const { guildId, channelId: storedChannelId, memberId } = yield* ensureDiscordChannelAndMember(channel, member);
 
-          // Use the completion time and deduplicate entries for the same member and second:
+          // Use the completion time and deduplicate entries for the same member and second, a member neither muted nor deafened counts as speaking:
           yield* tryPostgres(() => postgres.insert(tableDiscordVoiceMinute).values({
             guildId,
             channelId: storedChannelId,
             memberId,
+            muted,
+            deafened,
+            speaking: !muted && !deafened,
             createdAt: completedAt,
           }).onConflictDoNothing({
             target: [tableDiscordVoiceMinute.memberId, tableDiscordVoiceMinute.createdAt],

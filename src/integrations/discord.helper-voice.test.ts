@@ -6,10 +6,10 @@ import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 // Build the minimum guild and voice state shapes read by the voice sessions:
-const voiceStates = new Map<string, { id: string; channelId: string | null }>();
+const voiceStates = new Map<string, { id: string; channelId: string | null; mute?: boolean; deaf?: boolean }>();
 const guild = { id: "guild", available: true, shardId: 0, voiceStates: { cache: voiceStates } } as unknown as Guild;
 const client = { guilds: { cache: new Map([[guild.id, guild]]) } } as unknown as Client;
-const state = (id: string, channelId: string | null) => ({ id, channelId, guild }) as unknown as VoiceState;
+const state = (id: string, channelId: string | null, voice: { mute?: boolean; deaf?: boolean } = {}) => ({ id, channelId, guild, ...voice }) as unknown as VoiceState;
 
 const testLayer = DiscordVoiceSessions.layer.pipe(Layer.provide(Layer.succeed(DiscordClient, client)));
 const minutesOf = (minutes: readonly { userId: string; channelId: string }[]) => minutes.map(({ userId, channelId }) => `${userId}@${channelId}`);
@@ -63,6 +63,26 @@ describe("DiscordVoiceSessions", () => {
     assert.deepStrictEqual(yield* sessions.takeCompletedMinutes, []);
     yield* TestClock.adjust("30 seconds");
     assert.deepStrictEqual(minutesOf(yield* sessions.takeCompletedMinutes), ["alice@gaming"]);
+  }).pipe(Effect.provide(testLayer)));
+
+  it.effect("records whether the member is muted or deafened at the end of the minute", () => Effect.gen(function* () {
+    const sessions = yield* DiscordVoiceSessions;
+    voiceStates.clear();
+    yield* sessions.seedGuild(guild);
+    yield* sessions.update(state("alice", null), state("alice", "general"));
+    yield* sessions.update(state("bob", null), state("bob", "general"));
+
+    // Read the current voice state for a minute still in progress:
+    voiceStates.set("alice", { id: "alice", channelId: "general", mute: true });
+    yield* TestClock.adjust("60 seconds");
+    const [alice] = yield* sessions.takeCompletedMinutes;
+    assert.deepStrictEqual([alice?.muted, alice?.deafened], [true, false]);
+
+    // Read the last voice state for a minute completed just before leaving:
+    yield* TestClock.adjust("70 seconds");
+    yield* sessions.update(state("bob", "general", { mute: true, deaf: true }), state("bob", null));
+    const bob = (yield* sessions.takeCompletedMinutes).find((minute) => minute.userId === "bob");
+    assert.deepStrictEqual([bob?.muted, bob?.deafened], [true, true]);
   }).pipe(Effect.provide(testLayer)));
 
   it.effect("returns restored minutes with their original completion time", () => Effect.gen(function* () {
