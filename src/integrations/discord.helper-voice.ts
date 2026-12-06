@@ -5,7 +5,7 @@ import { Clock, Context, DateTime, Effect, Layer } from "effect";
 const minuteInMs = 60_000;
 
 type VoiceSession = { channelId: string; nextMinuteAt: number };
-type CompletedVoiceMinute = { guild: Guild; userId: string; channelId: string; completedAt: Date };
+type CompletedVoiceMinute = { guild: Guild; userId: string; channelId: string; muted: boolean; deafened: boolean; completedAt: Date };
 
 // Read a monotonic time in milliseconds so wall clock changes never alter a session:
 const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) => Number(nanos / 1_000_000n));
@@ -77,9 +77,16 @@ export class DiscordVoiceSessions extends Context.Service<DiscordVoiceSessions, 
       if (channelId === null) sessions.delete(id);
       if (channelId !== null) sessions.set(id, { channelId, nextMinuteAt: now + minuteInMs });
 
-      // Credit a full minute completed just before the member left or switched channels:
+      // Credit a full minute completed just before the member left or switched channels, with the voice state they had in it:
       if (previousSession !== undefined && previousSession.nextMinuteAt <= now) {
-        completedMinutes.push({ guild, userId: id, channelId: previousSession.channelId, completedAt: yield* currentSecond });
+        completedMinutes.push({
+          guild,
+          userId: id,
+          channelId: previousSession.channelId,
+          muted: oldState.mute === true,
+          deafened: oldState.deaf === true,
+          completedAt: yield* currentSecond,
+        });
       }
     });
 
@@ -94,7 +101,15 @@ export class DiscordVoiceSessions extends Context.Service<DiscordVoiceSessions, 
         for (const [userId, session] of sessions) {
           if (session.nextMinuteAt > now) continue;
           session.nextMinuteAt += minuteInMs;
-          completed.push({ guild, userId, channelId: session.channelId, completedAt });
+          const voiceState = guild.voiceStates.cache.get(userId);
+          completed.push({
+            guild,
+            userId,
+            channelId: session.channelId,
+            muted: voiceState?.mute === true,
+            deafened: voiceState?.deaf === true,
+            completedAt,
+          });
         }
       }
       return completed;
