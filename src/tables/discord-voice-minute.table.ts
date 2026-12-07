@@ -2,13 +2,17 @@ import { tableDiscordChannel } from "#/tables/discord-channel.table";
 import { tableDiscordGuild } from "#/tables/discord-guild.table";
 import { tableDiscordMember } from "#/tables/discord-member.table";
 import { sql } from "drizzle-orm";
-import { foreignKey, pgTable, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, foreignKey, pgTable, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 export const tableDiscordVoiceMinute = pgTable("discord_voice_minute", {
   id: uuid("id").primaryKey().defaultRandom(),
   guildId: uuid("guild_id").notNull().references(() => tableDiscordGuild.id),
   channelId: uuid("channel_id").notNull(),
   memberId: uuid("member_id").notNull(),
+
+  // Voice state at the end of the minute:
+  muted: boolean("muted").notNull(),
+  deafened: boolean("deafened").notNull(),
 
   createdAt: timestamp("created_at", { precision: 0 })
     .notNull()
