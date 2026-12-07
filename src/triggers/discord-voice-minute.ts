@@ -39,14 +39,13 @@ export const discordVoiceMinuteTrigger = Effect.gen(function* () {
           const member = guild.members.cache.get(userId) ?? (yield* tryDiscord(() => guild.members.fetch(userId)));
           const { guildId, channelId: storedChannelId, memberId } = yield* ensureDiscordChannelAndMember(channel, member);
 
-          // Use the completion time and deduplicate entries for the same member and second, a member neither muted nor deafened counts as speaking:
+          // Use the completion time and deduplicate entries for the same member and second:
           yield* tryPostgres(() => postgres.insert(tableDiscordVoiceMinute).values({
             guildId,
             channelId: storedChannelId,
             memberId,
             muted,
             deafened,
-            speaking: !muted && !deafened,
             createdAt: completedAt,
           }).onConflictDoNothing({
             target: [tableDiscordVoiceMinute.memberId, tableDiscordVoiceMinute.createdAt],

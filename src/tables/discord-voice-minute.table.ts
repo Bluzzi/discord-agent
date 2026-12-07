@@ -10,10 +10,9 @@ export const tableDiscordVoiceMinute = pgTable("discord_voice_minute", {
   channelId: uuid("channel_id").notNull(),
   memberId: uuid("member_id").notNull(),
 
-  // Voice state at the end of the minute, null for minutes recorded before these columns existed:
-  muted: boolean("muted"),
-  deafened: boolean("deafened"),
-  speaking: boolean("speaking"),
+  // Voice state at the end of the minute:
+  muted: boolean("muted").notNull(),
+  deafened: boolean("deafened").notNull(),
 
   createdAt: timestamp("created_at", { precision: 0 })
     .notNull()

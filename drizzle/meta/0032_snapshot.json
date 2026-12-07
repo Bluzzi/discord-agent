@@ -1,5 +1,5 @@
 {
-  "id": "cc07bce2-4426-4177-ac8f-26399183663e",
+  "id": "5de0fa5e-80ee-4ed0-999f-bd285786eb1b",
   "prevId": "67b9c3c6-fb0a-4e91-935d-bdede10f8645",
   "version": "7",
   "dialect": "postgresql",
@@ -724,19 +724,13 @@
           "name": "muted",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "deafened": {
           "name": "deafened",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": false
-        },
-        "speaking": {
-          "name": "speaking",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
