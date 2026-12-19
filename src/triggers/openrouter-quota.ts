@@ -13,6 +13,9 @@ export const openRouterQuotaTrigger = Effect.all([
     cronPattern: "* * * * *",
     triggerAtStartup: true,
     handler: Effect.gen(function* () {
+      // The OpenRouter quota does not apply when replies use Vercel AI Gateway:
+      if ((yield* env.AI_GATEWAY_API_KEY) !== undefined) return;
+
       const openRouter = yield* OpenRouterSdk;
       const quota = yield* OpenRouterQuota;
       const OPENROUTER_MODEL = yield* env.OPENROUTER_MODEL;

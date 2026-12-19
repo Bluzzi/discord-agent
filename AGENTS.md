@@ -56,7 +56,7 @@ Run these commands after changing code and fix any errors they report.
 ## Stack
 
 - The project uses TypeScript, Node and pnpm, with Effect (`effect`, `@effect/platform-node`) for services, typed errors, concurrency, resources and scheduling. It uses Discord.js (`discord.js`) to interact with Discord. [Effect documentation](https://effect.website/docs) · [Discord.js documentation](https://discordjs.dev/docs/packages/discord.js/main)
-- Vercel AI SDK (`ai`) handles AI generation and tool calling. Model calls go through OpenRouter. [AI SDK documentation](https://ai-sdk.dev/docs/getting-started/nodejs) · [OpenRouter documentation](https://openrouter.ai/docs/quickstart)
+- Vercel AI SDK (`ai`) handles AI generation and tool calling. Model calls go through OpenRouter, or through Vercel AI Gateway (Token Pass) when `AI_GATEWAY_API_KEY` is set. [AI SDK documentation](https://ai-sdk.dev/docs/getting-started/nodejs) · [OpenRouter documentation](https://openrouter.ai/docs/quickstart)
 - Use Effect `Schema` to define schemas for AI interactions, such as tool inputs, and wherever else runtime validation is needed. For responses with a reliable contract, such as those from a trusted API SDK, rely on the SDK's types unless there is a specific reason to validate at runtime.
 - Tests use Vitest with `@effect/vitest` (`it.effect`, `TestClock`). Place a test next to its module as `<module>.test.ts` and keep it to logic that runs without Discord, the model or external APIs.
 - The `webfetch` and `websearch` tools follow OpenCode's implementations. Use OpenCode as the preferred open-source reference when maintaining these tools. [OpenCode tools documentation](https://opencode.ai/docs/tools/#web)

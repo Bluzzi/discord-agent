@@ -1,8 +1,8 @@
 import type { ToolResultPart } from "ai";
+import { AiModel } from "#/integrations/ai-sdk.client";
 import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { effectTool } from "#/utils/ai-tool";
 import { conversationFilePart } from "#/utils/conversation-file";
-import { env } from "#/utils/env";
 import { isTransientFailure, retryTransient } from "#/utils/retry";
 import { Effect, Schema, Stream } from "effect";
 
@@ -26,7 +26,7 @@ const attachmentError = (message: string, status?: number) => new AttachmentErro
 
 export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments }: { attachments: readonly FileToolAttachment[] }) {
   const pricing = yield* OpenRouterPricing;
-  const OPENROUTER_MODEL = yield* env.OPENROUTER_MODEL;
+  const model = yield* AiModel;
 
   return {
     file_read: effectTool({
@@ -65,9 +65,9 @@ export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments
           retryTransient,
         );
 
-        // Determine whether OpenRouter can display the downloaded file:
+        // Determine whether the model can display the downloaded file:
         const mimeType = mediaType ?? "application/octet-stream";
-        const canShowFile = mimeType === "application/pdf" || (imageTypes.has(mimeType) && (yield* pricing.acceptsImages(OPENROUTER_MODEL)));
+        const canShowFile = mimeType === "application/pdf" || (imageTypes.has(mimeType) && (yield* pricing.acceptsImages(model.modelId)));
         return { bytes, mediaType: mimeType, filename: name, canShowFile };
       }),
       toModelOutput: ({ toolCallId, output: { bytes, mediaType, filename, canShowFile } }) => {

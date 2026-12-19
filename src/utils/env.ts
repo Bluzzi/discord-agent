@@ -18,6 +18,11 @@ export const env = {
   // OpenRouter model ID used for replies:
   OPENROUTER_MODEL: Config.String("OPENROUTER_MODEL").pipe(Config.withDefault("deepseek/deepseek-v4.1-flash-1017")),
 
+  // Vercel AI Gateway API key (Token Pass). When set, replies use Vercel AI Gateway instead of OpenRouter:
+  AI_GATEWAY_API_KEY: optional(Config.schema(Schema.Redacted(Schema.Trim.check(Schema.isNonEmpty())), "AI_GATEWAY_API_KEY")),
+  // Vercel AI Gateway model ID used for replies when AI_GATEWAY_API_KEY is set:
+  AI_GATEWAY_MODEL: Config.String("AI_GATEWAY_MODEL").pipe(Config.withDefault("deepseek/deepseek-v4.1-flash-1017")),
+
   // Greatly increases the GitHub API rate limit. A token with public-only access is recommended:
   GITHUB_TOKEN: optional(Config.Redacted("GITHUB_TOKEN")),
   // Railway project token for the sandbox environment:
