@@ -1,7 +1,7 @@
 import type { ModelMessage } from "ai";
 import type { GuildVoiceChannelResolvable, REST, RESTGetAPIGuildInvitesResult, RESTGetAPIGuildScheduledEventsResult, RESTGetAPIGuildThreadsResult } from "discord.js";
 import { DiscordClient, tryDiscord } from "#/integrations/discord.client";
-import { getDiscordAllowedMentions, requireDiscordChannelPermissions, sanitizeDiscordMessage, splitDiscordMessage } from "#/integrations/discord.helper";
+import { getDiscordAllowedMentions, requireDiscordChannelPermissions, sanitizeDiscordMessage, splitDiscordMessage, summarizeDiscordEmbeds } from "#/integrations/discord.helper";
 import { canSeeChannel, denied, discordTool, hasGuildPermission, requireChannelPermission, requireEventManager, requireEventVisible, requireHeldPermissions, requireInviteChannelPermission, requireMemberBelowRequester, requireMemberVoicePermission, requireRoleBelowRequester, requireWebhookPermission, stageModerator } from "#/integrations/discord.helper-permissions";
 import { findConversationFile } from "#/utils/conversation-file";
 import { downloadPublicFile } from "#/utils/public-web";
@@ -1868,6 +1868,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           authorId: message.author.id,
           authorUsername: message.author.username,
           content: message.content,
+          embeds: summarizeDiscordEmbeds(message.embeds),
           createdAt: message.createdAt.toISOString(),
           hasAttachments: message.attachments.size > 0,
           attachments: message.attachments.map((attachment) => ({

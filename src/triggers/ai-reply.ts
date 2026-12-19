@@ -1,7 +1,7 @@
 import { AiModel } from "#/integrations/ai-sdk.client";
 import { aiUsage } from "#/integrations/ai-sdk.helper-usage";
 import { tryDiscord } from "#/integrations/discord.client";
-import { getDiscordChannelPermissions } from "#/integrations/discord.helper";
+import { getDiscordChannelPermissions, summarizeDiscordEmbeds } from "#/integrations/discord.helper";
 import { toDiscordMessageTools } from "#/integrations/discord.helper-permissions";
 import { DiscordTyping } from "#/integrations/discord.helper-typing";
 import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
@@ -95,6 +95,7 @@ export const aiReplyTrigger = Effect.all([
         authorId: element.author.id,
         authorLabel: element.member?.displayName ?? element.author.globalName ?? element.author.username,
         content: element.content,
+        embeds: summarizeDiscordEmbeds(element.embeds),
         isSelf: element.author.id === DISCORD_BOT_ID,
         isTarget: element.id === message.id,
         repliesToMessageId: element.type === MessageType.Reply ? element.reference?.messageId ?? null : null,
@@ -184,6 +185,7 @@ export const aiReplyTrigger = Effect.all([
           - Date et heure actuelles : ${formatFrenchDateTime(yield* DateTime.now, timezone)}
 
           Le message cible est marqué isTarget.
+          Les embeds d'un message (cartes de bots, aperçus de liens) font partie de son contenu, même quand son texte est vide.
           Chaque message liste les métadonnées de ses pièces jointes. Utilise \`file_read\` avec l'ID de la pièce jointe si tu as besoin de lire son contenu. Si le message demande de traiter une image sans la préciser, privilégie les images du message cible, puis celles du message auquel il répond.
         </contexte>
       `;

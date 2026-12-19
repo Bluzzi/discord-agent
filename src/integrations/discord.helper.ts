@@ -1,4 +1,4 @@
-import type { Guild, GuildBasedChannel, GuildMember } from "discord.js";
+import type { Embed, Guild, GuildBasedChannel, GuildMember } from "discord.js";
 import { tryDiscord } from "#/integrations/discord.client";
 import { ChannelType, DiscordAPIError, PermissionFlagsBits, PermissionsBitField, RESTJSONErrorCodes } from "discord.js";
 import { Effect, Schema } from "effect";
@@ -120,6 +120,17 @@ export const splitDiscordMessage = (text: string, { prefixContinuations = false 
   const boundaries = /(?<fenceOpen>^ {0,3}`{3,}[^`\r\n]*\r?\n)(?<fenceBody>[\s\S]*?)(?<fenceClose>^ {0,3}`{3,}[\t ]*(?=\r?$))|\[(?:\\[^\r\n]|[^[\]\\\r\n])*\]\((?:<[^>\r\n]+>|(?:\\\S|[^\s()\\]|\([^\s()]*\))+)\)|<https?:\/\/[^\s<>`]+>|https?:\/\/[^\s<>`]+|<(?:@(?:[!&])?\d+|#\d+|a?:[\w]+:\d+|t:-?\d+(?::[tTdDfFsSR])?|\/[\w-]+(?: [\w-]+){0,2}:\d+|id:[\w-]+(?::\d+)?)>|(?<!`)(?<ticks>`+)(?!`)(?<inlineBody>[^\r\n]+?)(?<!`)\k<ticks>(?!`)|\\[^\r\n]|(?<style>\*{1,3}|_{1,3}|~~|\|\|)(?!\s)(?<styleBody>[^\r\n]+?)(?<=\S)\k<style>|\r\n|\s/gmu;
   return splitDiscordText(text, DISCORD_MAX_MESSAGE_LENGTH, boundaries, prefixContinuations ? ".\n" : "");
 };
+
+// Keep the readable parts of message embeds, such as bot cards and link previews:
+export const summarizeDiscordEmbeds = (embeds: readonly Embed[]) => embeds.map(({ data }) => ({
+  author: data.author?.name,
+  title: data.title,
+  url: data.url,
+  description: data.description,
+  fields: data.fields?.map(({ name, value }) => ({ name, value })),
+  imageUrl: data.image?.url,
+  footer: data.footer?.text,
+}));
 
 // Neutralize mass mentions in outgoing messages:
 export const sanitizeDiscordMessage = (text: string): string => text.replace(/@(everyone|here)/giu, "@{$1}");
