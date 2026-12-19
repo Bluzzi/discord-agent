@@ -11,6 +11,7 @@ import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { Railway } from "#/integrations/railway.client";
 import { aiReplyTrigger } from "#/triggers/ai-reply";
+import { discordAvatarTrigger } from "#/triggers/discord-avatar";
 import { discordChannelSyncTrigger } from "#/triggers/discord-channel-sync";
 import { discordGuildSyncTrigger } from "#/triggers/discord-guild-sync";
 import { discordMemberSyncTrigger } from "#/triggers/discord-member-sync";
@@ -39,6 +40,7 @@ const main = Effect.gen(function* () {
 
   // Register every trigger before connecting, so no startup event is missed:
   yield* discordPresenceTrigger;
+  yield* discordAvatarTrigger;
   yield* aiReplyTrigger;
   yield* discordGuildSyncTrigger;
   yield* discordChannelSyncTrigger;
