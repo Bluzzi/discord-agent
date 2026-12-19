@@ -16,6 +16,7 @@ import { makeDiscordTools } from "#/tools/discord";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
 import { makeFileTools } from "#/tools/file";
 import { makeGithubTools } from "#/tools/github";
+import { makeImageTools } from "#/tools/image";
 import { makeSandboxTools } from "#/tools/sandbox";
 import { makeScheduledTaskTools } from "#/tools/scheduled-task";
 import { makeWebTools } from "#/tools/web";
@@ -136,6 +137,7 @@ export const aiReplyTrigger = Effect.all([
         ...toDiscordMessageTools(yield* makeScheduledTaskTools(), { message, requester, approvalTimeoutMinutes: 5 }),
         ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
         ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments) }),
+        ...yield* makeImageTools(),
         ...((yield* Railway).isConfigured ? yield* makeSandboxTools() : {}),
         ...yield* makeGithubTools(),
         ...yield* makeWebTools(),

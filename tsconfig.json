@@ -26,6 +26,9 @@
     "noEmit": true,
 
     // Lib options:
-    "lib": ["ES2023"]
+    "lib": ["ES2023"],
+
+    // JSX:
+    "jsx": "react-jsx"
   }
 }

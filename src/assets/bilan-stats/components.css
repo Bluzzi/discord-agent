@@ -1,0 +1,67 @@
+/* Bilan Stats Dark : les couleurs, espacements et rayons viennent de tokens.json */
+[class^="bs-"], [class*=" bs-"] { box-sizing: border-box; }
+.bs-bloc, .bs-carte, .bs-chiffre, .bs-pastille, .bs-avant-apres, .bs-par-mois, .bs-tableau, .bs-definitions { font-family: var(--font-sans); font-variant-numeric: tabular-nums; color: var(--texte); }
+.bs-bloc h2, .bs-carte h3, .bs-chiffre h3, .bs-definitions h3, .bs-definitions p { margin: 0; }
+.bs-icone { flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+.bs-bloc { background: var(--bloc); border-radius: var(--rayon-bloc); padding: 0 var(--espace-cartes) var(--espace-cartes); display: flex; flex-direction: column; }
+.bs-bloc-tete { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 14px 20px; }
+.bs-bloc-titre { display: flex; align-items: center; gap: var(--espace-barre); }
+.bs-bloc-titre h2 { font: 500 20px/28px var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--texte-doux); }
+.bs-reperes { display: flex; gap: 20px; font-size: 18px; line-height: 24px; color: var(--texte-secondaire); white-space: nowrap; }
+.bs-reperes span { display: flex; align-items: center; gap: var(--espace-serre); }
+.bs-reperes i { width: 10px; height: 10px; border-radius: 50%; }
+.bs-bloc-grille { flex: 1 1 auto; display: grid; grid-template-columns: 620px minmax(0, 1fr); gap: var(--espace-cartes); }
+
+.bs-carte { background: var(--carte); border: 1px solid var(--trait); border-radius: var(--rayon-carte); padding: var(--espace-carte); display: flex; flex-direction: column; justify-content: space-between; gap: 22px; }
+.bs-carte-large { grid-column: 1 / -1; }
+.bs-carte-centre { justify-content: center; }
+.bs-carte-repere { background: var(--repere-fond); border-color: var(--repere-trait); justify-content: flex-start; gap: 0; font-size: 20px; line-height: 28px; color: var(--repere-texte); }
+.bs-repere-tete { display: flex; align-items: center; gap: 10px; }
+.bs-repere-tete h3 { font-size: 20px; line-height: 28px; font-weight: 400; }
+.bs-carte-repere strong { margin: 6px 0 4px; font-size: 44px; line-height: 56px; font-weight: 500; letter-spacing: -0.03em; color: var(--texte); white-space: nowrap; }
+
+.bs-chiffre { display: flex; flex-direction: column; gap: 6px; }
+.bs-chiffre h3 { font-size: 20px; line-height: 28px; font-weight: 400; color: var(--texte-secondaire); }
+.bs-chiffre strong { font-size: 60px; line-height: 64px; font-weight: 500; letter-spacing: -0.04em; white-space: nowrap; }
+.bs-chiffre small { margin-left: 8px; font-size: 24px; line-height: 1; font-weight: 400; letter-spacing: 0; color: var(--texte-secondaire); }
+.bs-evolution { font-size: 20px; line-height: 28px; color: var(--texte-secondaire); white-space: nowrap; }
+.bs-evolution b { font-weight: 500; color: var(--progres); }
+.bs-evolution b.bs-neutre { color: var(--texte-doux); }
+
+.bs-pastille { display: inline-block; padding: 3px 12px; border-radius: var(--rayon-pastille); background: var(--progres-fond); color: var(--progres); font-size: 20px; line-height: 28px; font-weight: 500; white-space: nowrap; }
+.bs-pastille-neutre { background: var(--trait); color: var(--texte-doux); }
+
+.bs-barre { display: grid; grid-template-columns: minmax(0, 1fr) 76px; align-items: center; column-gap: var(--espace-barre); }
+.bs-avec-mois { grid-template-columns: 40px minmax(0, 1fr) 76px; }
+.bs-piste { height: 10px; border-radius: var(--rayon-barre); background: var(--trait); }
+.bs-piste div { height: 10px; border-radius: var(--rayon-barre); }
+.bs-valeur { font-size: 20px; line-height: 26px; text-align: right; white-space: nowrap; color: var(--texte-secondaire); }
+.bs-fort .bs-valeur { font-weight: 500; color: var(--texte); }
+.bs-mois { font: 400 16px/26px var(--font-mono); color: var(--texte-secondaire); }
+.bs-fort .bs-mois { color: var(--accent); }
+.bs-avant-apres { display: flex; flex-direction: column; gap: var(--espace-serre); border-top: 1px solid var(--trait); padding-top: 16px; }
+.bs-par-mois { display: flex; flex-direction: column; gap: 4px; }
+.bs-par-mois + .bs-par-mois { border-top: 1px solid var(--trait); padding-top: 16px; }
+.bs-par-mois-tete { display: flex; justify-content: space-between; align-items: center; padding-bottom: 4px; font-size: 22px; line-height: 30px; }
+.bs-par-mois-tete > div { display: flex; align-items: center; gap: var(--espace-barre); }
+
+.bs-matrice { display: flex; flex-direction: column; gap: var(--espace-serre); font: 400 16px/20px var(--font-mono); color: var(--texte-secondaire); }
+.bs-matrice svg { position: absolute; left: 0; top: 0; }
+.bs-graduation { position: absolute; right: 0; transform: translateY(-50%); }
+.bs-matrice-mois { position: relative; height: 20px; }
+.bs-matrice-mois span { position: absolute; }
+
+.bs-tableau { display: grid; width: 100%; font-size: 20px; line-height: 26px; }
+.bs-tableau > span { padding: 7px 0 7px 32px; text-align: right; font-weight: 400; color: var(--texte-doux); white-space: nowrap; }
+.bs-tableau-cellule { border-top: 1px solid var(--trait); }
+.bs-tableau-entete { padding-top: 0; font: 400 16px/26px var(--font-mono); text-transform: uppercase; color: var(--texte-secondaire); }
+.bs-tableau .bs-surligne { font-weight: 500; color: var(--accent); }
+
+.bs-definitions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; }
+.bs-definitions > div { display: flex; flex-direction: column; gap: 6px; }
+.bs-definitions h3 { font-size: 20px; line-height: 28px; font-weight: 500; }
+.bs-definitions p { font-size: 18px; line-height: 26px; color: var(--texte-legende); }
+.bs-definitions code { font: 400 16px/24px var(--font-mono); color: var(--texte-doux); }
+
+.bs-page { padding: var(--marge-page); display: flex; flex-direction: column; gap: var(--espace-carte); }

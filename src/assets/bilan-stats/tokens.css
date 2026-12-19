@@ -1,0 +1,129 @@
+/* Bilan Stats Dark — generated from tokens.json */
+:root, [data-theme="sombre"] {
+  --fond: #0a0a0a; /* Fond de l'image. */
+  --bloc: #151515; /* Fond des blocs, posés sur fond. */
+  --carte: #1d1d1d; /* Fond des cartes, posées sur bloc. */
+  --trait: #2b2b2b; /* Bord des cartes, séparateurs décoratifs et piste vide des barres. */
+  --texte: #ffffff; /* Grands chiffres et textes principaux, sur carte et repere-fond. */
+  --texte-doux: #e4e4e4; /* Titres de bloc sur bloc, cellules de tableau et évolutions neutres sur carte. */
+  --texte-secondaire: #9a9a9a; /* Libellés, unités, mois et icônes, sur bloc et carte. */
+  --texte-legende: #ababab; /* Paragraphes de la légende, sur carte. */
+  --avant: #b8b8b8; /* Période de départ : barres et repère de couleur, sur carte et bloc. */
+  --coeur: #ff7a1a; /* Bloc fréquence cardiaque : icône et période actuelle. */
+  --coeur-fond: #8a4314; /* Bas des colonnes de la période actuelle dans la matrice. Pas pour du texte. */
+  --sommeil: #2b8cff; /* Bloc sommeil : icône et période actuelle. */
+  --sommeil-etape-1: #6f87a6; /* Barre du deuxième mois sur quatre, bloc sommeil. */
+  --sommeil-etape-2: #4a84c9; /* Barre du troisième mois sur quatre, bloc sommeil. */
+  --course: #a07cff; /* Bloc endurance : icône et période actuelle. */
+  --progres: #4ade80; /* Amélioration uniquement, en texte sur carte ou progres-fond. */
+  --progres-fond: #15321f; /* Fond des pastilles d'amélioration. */
+  --repere-fond: #14202e; /* Fond de la carte repère, une seule par image. */
+  --repere-trait: #24507f; /* Bord de la carte repère. */
+  --repere-texte: #b5c4d6; /* Texte secondaire sur repere-fond. */
+  --matrice-vide: #272727; /* Cases vides de la matrice de jours. */
+  --matrice-avant: #e0e0e0; /* Valeur du jour, premier mois de la matrice. */
+  --matrice-avant-fond: #4e4e4e; /* Bas de colonne, premier mois de la matrice. */
+  --matrice-milieu: #8a8a8a; /* Valeur du jour, mois intermédiaires de la matrice. */
+  --matrice-milieu-fond: #363636; /* Bas de colonne, mois intermédiaires de la matrice. */
+}
+:root {
+  --espace-cartes: 6px; /* Entre deux cartes d'un bloc, et entre les cartes et le bord du bloc. */
+  --espace-serre: 8px; /* Entre deux barres, entre un repère et son libellé. */
+  --espace-barre: 12px; /* Entre une icône et son titre, entre une barre et sa valeur. */
+  --espace-carte: 24px; /* Marge intérieure des cartes et écart entre les blocs. */
+  --marge-page: 36px; /* Marge autour de l'image. */
+  --rayon-barre: 5px; /* Barres de 10 px de haut. */
+  --rayon-carte: 20px; /* Cartes. */
+  --rayon-bloc: 26px; /* Blocs : rayon-carte + espace-cartes, pour des coins concentriques. */
+  --rayon-pastille: 999px; /* Pastilles. */
+  --font-sans: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --text-chiffre: 500 60px/64px var(--font-sans); /* Valeur principale d'une carte. */
+  --text-chiffre-repere: 500 44px/56px var(--font-sans); /* Valeur de la carte repère. */
+  --text-unite: 400 24px/1 var(--font-sans); /* Unité, à 8 px du chiffre, en texte-secondaire. */
+  --text-ligne: 400 22px/30px var(--font-sans); /* Nom d'une mesure au-dessus de ses barres. */
+  --text-libelle: 400 20px/28px var(--font-sans); /* Libellé au-dessus d'un chiffre, évolution en dessous. */
+  --text-libelle-fort: 500 20px/28px var(--font-sans); /* Évolutions, pastilles et termes de la légende. */
+  --text-valeur: 400 20px/26px var(--font-sans); /* Valeurs à côté des barres et dans les tableaux. */
+  --text-legende: 400 18px/26px var(--font-sans); /* Paragraphes de la légende. */
+  --text-repere: 400 18px/24px var(--font-sans); /* Repères de couleur dans l'en-tête d'un bloc. */
+  --text-titre-bloc: 500 20px/28px var(--font-mono); /* Titres de bloc, en majuscules. */
+  --text-mono-petit: 400 16px/24px var(--font-mono); /* Mois, graduations, en-têtes de tableau et formules. */
+}
+.chiffre {
+  font-family: var(--font-sans);
+  font-size: 60px;
+  line-height: 64px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+.chiffre-repere {
+  font-family: var(--font-sans);
+  font-size: 44px;
+  line-height: 56px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.unite {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.ligne {
+  font-family: var(--font-sans);
+  font-size: 22px;
+  line-height: 30px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.libelle {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.libelle-fort {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.valeur {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.legende {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.repere {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.titre-bloc {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.mono-petit {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+  letter-spacing: 0;
+}

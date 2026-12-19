@@ -15,11 +15,11 @@ Discord Agent is a conversational bot. Mention it or reply to it to get a concis
 
 ## Architecture
 
-Discord events trigger replies and handle approval buttons. The OpenRouter model reads recent conversation context and calls tools for Discord, voice metrics, files, the sandbox, web search, and GitHub. The bot checks permissions and waits for the requester’s approval before applying server changes.
+Discord events trigger replies and handle approval buttons. The OpenRouter model reads recent conversation context and calls tools for Discord, voice metrics, files, image rendering, the sandbox, web search, and GitHub. The bot checks permissions and waits for the requester’s approval before applying server changes.
 
 Other Discord events keep a copy of the servers in PostgreSQL: guilds, categories, channels, threads, members, and messages with their edits. A scheduled job records each minute members spend in voice channels, and another refreshes the OpenRouter quota. PostgreSQL also stores pending approvals, model usage, and reported errors.
 
-The tool loop can read conversation context, perform Discord actions, propose Discord changes for approval, read voice metrics, read attachments, run commands in a sandbox, search the web and read pages, and search GitHub and read repositories. The model uses each result to decide what to do next. It replies when the request is handled or the step limit is reached, then the bot records usage, including when the reply fails.
+The tool loop can read conversation context, perform Discord actions, propose Discord changes for approval, read voice metrics, read attachments, render images such as posters and stat reports, run commands in a sandbox, search the web and read pages, and search GitHub and read repositories. The model uses each result to decide what to do next. It replies when the request is handled or the step limit is reached, then the bot records usage, including when the reply fails.
 
 ### Message flow
 
