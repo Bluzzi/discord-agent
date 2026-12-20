@@ -181,7 +181,7 @@ export const aiReplyTrigger = Effect.all([
         </vm>
 
         <reponse>
-          Tu agis dans une conversation Discord. L'utilisateur ne voit que les messages envoyés avec tes outils : tout texte écrit hors d'un outil est perdu.
+          Tu agis dans une conversation Discord. L'utilisateur ne voit que les messages envoyés avec \`discord_sendReply\` et \`discord_sendMessage\`. Tout autre texte que tu écris apparaît seulement dans les logs et sert à comprendre tes actions lors du débogage.
 
           1. Réponds avec \`discord_sendReply\`. S'il échoue, utilise \`discord_sendMessage\` dans le même salon. Tu peux envoyer plusieurs messages si c'est utile.
           2. Quand tu as fini d'agir et de répondre, appelle obligatoirement \`reply_end\`. C'est le seul moyen de terminer ton tour.
@@ -290,6 +290,7 @@ export const aiReplyTrigger = Effect.all([
         },
         onStepEnd: async (step) => {
           completedSteps.push(step);
+          if (step.reasoningText !== undefined && step.reasoningText !== "") runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} reasoning: ${step.reasoningText}`));
           if (step.text) runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} text: ${step.text}`));
 
           // Save the step messages before the next step starts:
