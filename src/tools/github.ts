@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import { posix } from "node:path";
 
 const owner = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]+$/u)).annotate({ description: "GitHub user or organization that owns the public repository" });
-const repo = Schema.String.check(Schema.isPattern(/^(?!\.{1,2}$)[A-Za-z0-9_.-]+$/u)).annotate({ description: "Repository name without the owner or URL" });
+const repo = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.-]+$/u), Schema.makeFilter((value: string) => value !== "." && value !== "..", { toJsonSchema: () => [{}, true] })).annotate({ description: "Repository name without the owner or URL" });
 const gitRef = Schema.String.check(Schema.isMinLength(1), Schema.makeFilter((value: string) => value !== "." && value !== "..", { toJsonSchema: () => [{}, true] }));
 
 export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {

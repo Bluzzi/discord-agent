@@ -1473,7 +1473,8 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       inputSchema: Schema.Struct({
         guildId: snowflake,
         limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(100)).annotate({ description: "Number of entries to fetch (default: 10)" })),
-        actionType: Schema.optionalKey(Schema.Enum(AuditLogEvent)),
+        // Action names form a single JSON Schema enum (numeric enum members become one anyOf branch each, which some providers limit):
+        actionType: Schema.optionalKey(Schema.Literals(Object.keys(AuditLogEvent).filter((key) => Number.isNaN(Number(key))) as (keyof typeof AuditLogEvent)[])),
         userId: Schema.optionalKey(snowflake),
         before: Schema.optionalKey(snowflake),
         after: Schema.optionalKey(snowflake),
@@ -1484,7 +1485,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         // Read the requested page of audit entries and report the actors and targets:
         const guild = yield* tryDiscord(() => client.guilds.fetch(guildId));
 
-        const auditLogs = yield* tryDiscord(() => guild.fetchAuditLogs({ limit, type: actionType, user: userId, before, after }));
+        const auditLogs = yield* tryDiscord(() => guild.fetchAuditLogs({ limit, type: actionType === undefined ? undefined : AuditLogEvent[actionType], user: userId, before, after }));
 
         return auditLogs.entries.map((entry) => ({
           id: entry.id,

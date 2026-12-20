@@ -67,7 +67,7 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
       inputSchema: Schema.Struct({
         sandboxId,
         path,
-        name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u)).annotate({ description: "Attachment filename" }),
+        name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.makeFilter((value: string) => (/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u).test(value), { toJsonSchema: () => [{}, true] })).annotate({ description: "Attachment filename" }),
       }),
       execute: ({ sandboxId, path, name }) => Effect.gen(function* () {
         // Read one byte past the limit to detect oversized files:
