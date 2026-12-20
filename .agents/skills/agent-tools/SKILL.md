@@ -11,8 +11,8 @@ Each tool group in `src/tools` exports a builder that returns a record of `effec
 
 The AI SDK and the model APIs accept only a flat list of tools, with no group or group description. The name prefix tells the model which group a tool belongs to.
 
-- Name each tool `<group>_<action>`: a lowercase group prefix, an underscore, then the action in camelCase, such as `discord_sendReply`, `sandbox_runCommand` or `web_fetch`.
-- Use one prefix per integration or domain: `discord`, `file`, `sandbox`, `github` and `web`. Keep a prefix when a group spans several modules, such as `discord.ts` and `discord-metric.ts`. Add a new prefix only for a new domain.
+- Name each tool `<group>_<action>`: a group prefix in camelCase starting with a lowercase letter, an underscore, then the action in camelCase, such as `discord_sendReply`, `sandbox_runCommand`, `githubPublic_readFile` or `web_fetch`.
+- Use one prefix per integration or domain: `discord`, `file`, `sandbox`, `githubPublic`, `githubPrivate` and `web`. `githubPublic` tools only read public repositories through the API, and `githubPrivate` tools give access to the repositories where the GitHub App is installed. Keep a prefix when a group spans several modules, such as `discord.ts` and `discord-metric.ts`. Add a new prefix only for a new domain.
 - Do not repeat the group in the action: `sandbox_readFile`, not `sandbox_readSandboxFile`.
 - Update every reference when renaming a tool: prompts, other tools' descriptions, permission rules, tests, skills and synthetic tool calls such as `discord_getReplyContext`.
 

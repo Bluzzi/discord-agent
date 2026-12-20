@@ -25,6 +25,10 @@ export const env = {
 
   // Greatly increases the GitHub API rate limit. A token with public-only access is recommended:
   GITHUB_TOKEN: optional(Config.Redacted("GITHUB_TOKEN")),
+  // GitHub App ID, used with its private key to work on the repositories where the app is installed:
+  GITHUB_APP_ID: optional(Config.String("GITHUB_APP_ID")),
+  // GitHub App private key (PEM):
+  GITHUB_APP_PRIVATE_KEY: optional(Config.Redacted("GITHUB_APP_PRIVATE_KEY")),
   // Railway project token for the sandbox environment:
   RAILWAY_TOKEN: optional(Config.schema(Schema.Redacted(Schema.Trim.check(Schema.isNonEmpty())), "RAILWAY_TOKEN")),
   // Exa API key used for web search:

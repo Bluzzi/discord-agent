@@ -1,7 +1,7 @@
 import { env } from "#/utils/env";
 import { isTransientFailure } from "#/utils/retry";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
-import { Octokit } from "octokit";
+import { App, Octokit } from "octokit";
 
 export class GithubError extends Schema.TaggedError<GithubError>()("GithubError", { cause: Schema.Defect() }) {
   public override get message() {
@@ -31,6 +31,21 @@ export class Github extends Context.Service<Github, Octokit>()("discord-agent/in
       userAgent: "discord-ai-bot-github-explorer",
       retry: { enabled: false },
       throttle: { enabled: false },
+    });
+  }));
+}
+
+export class GithubApp extends Context.Service<GithubApp, App | undefined>()("discord-agent/integrations/GithubApp") {
+  // Authenticate as the GitHub App when it is configured:
+  public static readonly layer = Layer.effect(GithubApp, Effect.gen(function* () {
+    const GITHUB_APP_ID = yield* env.GITHUB_APP_ID;
+    const GITHUB_APP_PRIVATE_KEY = yield* env.GITHUB_APP_PRIVATE_KEY;
+    if (GITHUB_APP_ID === undefined || GITHUB_APP_PRIVATE_KEY === undefined) return undefined;
+
+    return new App({
+      appId: GITHUB_APP_ID,
+      privateKey: Redacted.value(GITHUB_APP_PRIVATE_KEY),
+      Octokit: Octokit.defaults({ userAgent: "discord-ai-bot-github-app", retry: { enabled: false }, throttle: { enabled: false } }),
     });
   }));
 }

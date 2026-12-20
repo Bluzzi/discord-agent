@@ -4,6 +4,7 @@ import { aiUsage } from "#/integrations/ai-sdk.helper-usage";
 import { DiscordClient } from "#/integrations/discord.client";
 import { findDiscordGuildMember } from "#/integrations/discord.helper";
 import { toDiscordScheduledTaskTools } from "#/integrations/discord.helper-permissions";
+import { GithubApp } from "#/integrations/github.client";
 import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
@@ -15,7 +16,8 @@ import { tableModelUsage } from "#/tables/model-usage.table";
 import { tableScheduledTask } from "#/tables/scheduled-task.table";
 import { makeDiscordTools } from "#/tools/discord";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
-import { makeGithubTools } from "#/tools/github";
+import { makeGithubPrivateTools } from "#/tools/github-private";
+import { makeGithubPublicTools } from "#/tools/github-public";
 import { makeSandboxTools } from "#/tools/sandbox";
 import { makeScheduledTaskNoteTools } from "#/tools/scheduled-task-note";
 import { makeWebTools } from "#/tools/web";
@@ -123,7 +125,8 @@ export const scheduledTaskTrigger = Effect.all([
             ...toDiscordScheduledTaskTools(yield* makeDiscordTools({ conversationFiles }), { requester, channelId: task.channelId }),
             ...yield* makeDiscordMetricTools({ guildId: task.guildId }),
             ...((yield* Railway).isConfigured ? yield* makeSandboxTools({ conversationFiles }) : {}),
-            ...yield* makeGithubTools(),
+            ...yield* makeGithubPublicTools(),
+            ...((yield* GithubApp) === undefined ? {} : yield* makeGithubPrivateTools()),
             ...yield* makeWebTools(),
             ...yield* makeScheduledTaskNoteTools({ taskId: task.id }),
           });

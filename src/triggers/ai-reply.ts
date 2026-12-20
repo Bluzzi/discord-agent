@@ -5,6 +5,7 @@ import { tryDiscord } from "#/integrations/discord.client";
 import { getDiscordChannelPermissions, summarizeDiscordEmbeds } from "#/integrations/discord.helper";
 import { toDiscordMessageTools } from "#/integrations/discord.helper-permissions";
 import { DiscordTyping } from "#/integrations/discord.helper-typing";
+import { GithubApp } from "#/integrations/github.client";
 import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
@@ -16,7 +17,8 @@ import { tableModelUsage } from "#/tables/model-usage.table";
 import { makeDiscordTools } from "#/tools/discord";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
 import { makeFileTools } from "#/tools/file";
-import { makeGithubTools } from "#/tools/github";
+import { makeGithubPrivateTools } from "#/tools/github-private";
+import { makeGithubPublicTools } from "#/tools/github-public";
 import { makeReplyTools } from "#/tools/reply";
 import { makeSandboxTools } from "#/tools/sandbox";
 import { makeScheduledTaskTools } from "#/tools/scheduled-task";
@@ -141,7 +143,8 @@ export const aiReplyTrigger = Effect.all([
         ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
         ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments), conversationFiles }),
         ...((yield* Railway).isConfigured ? yield* makeSandboxTools({ conversationFiles }) : {}),
-        ...yield* makeGithubTools(),
+        ...yield* makeGithubPublicTools(),
+        ...((yield* GithubApp) === undefined ? {} : yield* makeGithubPrivateTools()),
         ...yield* makeWebTools(),
         ...makeReplyTools(),
       });
@@ -179,6 +182,23 @@ export const aiReplyTrigger = Effect.all([
         <vm>
           Tu disposes d'une VM Linux complète avec accès à Internet : tout ce qu'un ordinateur sous Linux peut faire, tu peux le faire. N'affirme jamais que tu n'as pas les outils ou que tu ne peux pas produire un résultat parce que tu es une IA textuelle. Quand aucun outil dédié ne convient, fais la tâche dans ta VM : installe les paquets, librairies ou modèles nécessaires, écris et exécute du code, puis envoie le résultat, en pièce jointe s'il s'agit d'un fichier. Par exemple : créer un son ou une musique, générer ou retoucher une image, monter une vidéo, convertir un document, faire un graphique, calculer, analyser des données ou tester du code. Ces exemples ne sont pas une limite, sois créatif.
         </vm>
+
+        <github>
+          Tu as deux groupes d'outils GitHub :
+          - \`githubPublic_*\` : lecture seule des repos publics, sans VM. Utilise-les pour consulter un repo public, son code, ses issues ou ses commits.
+          - \`githubPrivate_*\` : accès aux repos, publics ou privés, où l'app GitHub du bot est installée.
+
+          Ta VM est l'endroit où tu travailles sur un repo : modifier du code, committer, ouvrir une pull request ou une issue, faire une review, ou lire un repo privé. Vérifie d'abord l'accès avec \`githubPrivate_checkAccess\`. Sans accès, envoie le lien d'installation renvoyé pour que l'utilisateur ajoute le repo à l'app. Avec accès, clone le repo dans ta VM avec \`githubPrivate_cloneRepo\`, puis utilise \`git\` et \`gh\`, déjà authentifiés.
+
+          Travaille proprement, comme un bon développeur :
+          - Lis le README, les conventions et les instructions du repo (AGENTS.md, CONTRIBUTING.md) avant de modifier le code, et respecte-les.
+          - Par défaut, crée une branche dédiée et ouvre une pull request avec \`gh pr create\`, avec un titre et une description clairs. Ne pousse directement sur la branche par défaut que si l'utilisateur le demande explicitement.
+          - Pour modifier une pull request existante, récupère sa branche avec \`gh pr checkout\` et pousse tes commits dessus.
+          - Fais des commits ciblés avec des messages clairs. Ne force jamais un push et ne réécris pas l'historique d'une branche partagée, sauf demande explicite.
+          - Avant de pousser, lance les tests, le lint et le build quand c'est possible, et signale ce que tu n'as pas pu vérifier.
+          - Pour une review, lis le diff complet et commente précisément avec \`gh pr review\` ou des commentaires de ligne.
+          - Ta VM est détruite à la fin de ta réponse : pousse ton travail avant de terminer, puis envoie le lien de la pull request, de l'issue ou du commit.
+        </github>
 
         <reponse>
           Tu agis dans une conversation Discord. L'utilisateur ne voit que les messages envoyés avec tes outils : tout texte écrit hors d'un outil est perdu.
