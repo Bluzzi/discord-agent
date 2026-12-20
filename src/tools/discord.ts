@@ -12,7 +12,7 @@ import { DateTime, Effect, Schema } from "effect";
 export class DiscordToolError extends Schema.TaggedError<DiscordToolError>()("DiscordToolError", { message: Schema.String }) {}
 
 export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* ({ conversationFiles }: { conversationFiles: ConversationFiles }) {
-  const snowflake = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u));
+  const snowflake = Schema.String.check(Schema.isPattern(/^[1-9]\d{16,19}$/u));
   const auditReason = Schema.String.check(Schema.isMaxLength(512));
   const imageData = Schema.String.check(Schema.isPattern(/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/u));
   const jsonObject = Schema.Record(Schema.String, Schema.Json);
