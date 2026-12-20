@@ -8,7 +8,7 @@ import { Cron, DateTime, Effect, Result, Schema } from "effect";
 
 export class ScheduledTaskError extends Schema.TaggedError<ScheduledTaskError>()("ScheduledTaskError", { message: Schema.String }) {}
 
-const snowflake = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u));
+const snowflake = Schema.String.check(Schema.isPattern(/^[1-9]\d{16,19}$/u));
 const taskId = Schema.String.check(Schema.isUUID());
 const cron = Schema.String.check(Schema.makeFilter((value: string) => {
   const parsed = Cron.parse(value);
