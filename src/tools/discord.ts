@@ -53,6 +53,8 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
   const reasonLine = (reason: string | undefined) => reason === undefined ? "" : `\nRaison : ${reason}`;
   const quote = (text: string | undefined) => text === undefined || text === "" ? "" : `\n${text.slice(0, 1000).split("\n").map((line) => `> ${line}`).join("\n")}`;
   const changedFields = (body: object) => Object.keys(body).map((key) => `\`${key}\``).join(", ");
+  const changeList = (changes: (string | null)[]) => changes.filter((change) => change !== null).map((change) => `\n- ${change}`).join("");
+  const otherChanges = (body: object) => Object.keys(body).length === 0 ? null : `Autres paramètres : ${changedFields(body)}`;
   const messageLink = (guildId: string, channelId: string, messageId: string) => `[ce message](https://discord.com/channels/${guildId}/${channelId}/${messageId})`;
   const permissionNames = (bitfield: string) => new PermissionsBitField(BigInt(bitfield)).toArray().join(", ") || "aucune";
   const discordTime = (isoDateTime: string) => `<t:${String(Math.floor(DateTime.toEpochMillis(DateTime.makeUnsafe(isoDateTime)) / 1000))}:f>`;
@@ -108,7 +110,13 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           premium_progress_bar_enabled: Schema.optionalKey(Schema.Boolean),
         }),
       }),
-      approval: ({ reason, body }) => `Modifier les paramètres du serveur : ${changedFields(body)}.${reasonLine(reason)}`,
+      approval: ({ reason, body: { name, description, icon, banner, ...otherFields } }) => `Modifier les paramètres du serveur :${changeList([
+        name === undefined ? null : `Renommer le serveur en « ${name} »`,
+        description === undefined ? null : description === null || description === "" ? "Retirer la description" : `Description : « ${description} »`,
+        icon === undefined ? null : icon === null ? "Retirer l'icône" : "Remplacer l'icône",
+        banner === undefined ? null : banner === null ? "Retirer la bannière" : "Remplacer la bannière",
+        otherChanges(otherFields),
+      ])}${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuild },
       authorize: ({ body }, requester) => Effect.gen(function* () {
         // Require Administrator to change features, and access to every referenced channel:
@@ -323,7 +331,17 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           invitable: Schema.optionalKey(Schema.Boolean),
         }),
       }),
-      approval: ({ channelId, reason, body }) => `Modifier <#${channelId}> : ${changedFields(body)}.${reasonLine(reason)}`,
+      approval: ({ channelId, reason, body: { name, topic, parent_id: parentId, rate_limit_per_user: slowmode, nsfw, archived, locked, permission_overwrites: overwrites, ...otherFields } }) => `Modifier le salon <#${channelId}> :${changeList([
+        name === undefined ? null : `Renommer en « ${name} »`,
+        topic === undefined ? null : topic === null || topic === "" ? "Retirer le sujet" : `Sujet : « ${topic.slice(0, 200)} »`,
+        parentId === undefined ? null : parentId === null ? "Sortir de sa catégorie" : `Déplacer dans la catégorie <#${parentId}>`,
+        slowmode === undefined ? null : slowmode === 0 ? "Désactiver le mode lent" : `Mode lent : ${formatSeconds(slowmode)}`,
+        nsfw === undefined ? null : nsfw ? "Marquer comme NSFW" : "Retirer le marquage NSFW",
+        archived === undefined ? null : archived ? "Archiver le fil" : "Désarchiver le fil",
+        locked === undefined ? null : locked ? "Verrouiller le fil" : "Déverrouiller le fil",
+        overwrites === undefined ? null : `Remplacer toutes les permissions spécifiques du salon (${String(overwrites.length)} entrée(s))`,
+        otherChanges(otherFields),
+      ])}${reasonLine(reason)}`,
       permission: { channel: Flags.ManageChannels, thread: Flags.ManageThreads },
       authorize: ({ channelId, body }, requester) => Effect.gen(function* () {
         // Require Manage Threads in a thread and Manage Channels elsewhere:
@@ -363,7 +381,11 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           parent_id: Schema.optionalKey(Schema.NullOr(snowflake)),
         })).check(Schema.isMinLength(1)),
       }),
-      approval: ({ reason, body }) => `Réorganiser les salons ${mentionList(body.map(({ id }) => id), "#")}.${reasonLine(reason)}`,
+      approval: ({ reason, body }) => `Réorganiser les salons :${changeList(body.map(({ id, position, parent_id: parentId, lock_permissions: lockPermissions }) => `<#${id}> : ${[
+        parentId === undefined ? null : parentId === null ? "sortir de sa catégorie" : `déplacer dans la catégorie <#${parentId}>`,
+        position === undefined || position === null ? null : `placer en position ${String(position)}`,
+        lockPermissions === true ? "synchroniser ses permissions avec la catégorie" : null,
+      ].filter((change) => change !== null).join(", ") || "inchangé"}`))}${reasonLine(reason)}`,
       permission: { guild: Flags.ManageChannels },
       authorize: ({ body }, requester) => Effect.gen(function* () {
         // Require Administrator to sync permissions with the category:
@@ -768,7 +790,10 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           }))),
         }),
       }),
-      approval: ({ channelId, messageId, body }, requester) => `Modifier ${messageLink(requester.guild.id, channelId, messageId)} du bot : ${changedFields(body)}.${quote(body.content ?? undefined)}`,
+      approval: ({ channelId, messageId, body: { content, ...otherFields } }, requester) => `Modifier ${messageLink(requester.guild.id, channelId, messageId)} du bot :${changeList([
+        content === undefined ? null : content === null || content === "" ? "Retirer le texte" : `Remplacer le texte par :${quote(content)}`,
+        otherChanges(otherFields),
+      ])}`,
       permission: { channel: Flags.SendMessages | Flags.ManageMessages },
       authorize: ({ channelId, body }, requester) => requireChannelPermission(requester, channelId, Flags.SendMessages | Flags.ManageMessages | (body.embeds === undefined ? 0n : Flags.EmbedLinks)),
       // Restrict mention parsing when updating the message body:
@@ -966,7 +991,14 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           unicode_emoji: Schema.optionalKey(Schema.NullOr(Schema.String)),
         }),
       }),
-      approval: ({ roleId, reason, body }) => `Modifier le rôle <@&${roleId}> : ${changedFields(body)}.${body.permissions === undefined ? "" : `\nPermissions : ${permissionNames(body.permissions)}`}${reasonLine(reason)}`,
+      approval: ({ roleId, reason, body: { name, permissions, colors, hoist, mentionable, ...otherFields } }) => `Modifier le rôle <@&${roleId}> :${changeList([
+        name === undefined ? null : `Renommer en « ${name} »`,
+        permissions === undefined ? null : `Remplacer ses permissions par : ${permissionNames(permissions)}`,
+        colors === undefined ? null : `Couleur : \`#${colors.primary_color.toString(16).padStart(6, "0")}\``,
+        hoist === undefined ? null : hoist ? "Afficher ses membres séparément" : "Ne plus afficher ses membres séparément",
+        mentionable === undefined ? null : mentionable ? "Permettre à tous de le mentionner" : "Ne plus permettre à tous de le mentionner",
+        otherChanges(otherFields),
+      ])}${reasonLine(reason)}`,
       permission: { guild: Flags.ManageRoles },
       authorize: ({ roleId, body }, requester) => Effect.gen(function* () {
         yield* requireRoleBelowRequester(requester, roleId);
@@ -1063,7 +1095,13 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           exempt_channels: Schema.optionalKey(Schema.Array(snowflake)),
         }),
       }),
-      approval: ({ ruleId, reason, body }) => `Modifier la règle AutoMod \`${ruleId}\` : ${changedFields(body)}.${reasonLine(reason)}`,
+      approval: ({ ruleId, reason, body: { name, enabled, exempt_roles: exemptRoles, exempt_channels: exemptChannels, ...otherFields } }) => `Modifier la règle AutoMod \`${ruleId}\` :${changeList([
+        name === undefined ? null : `Renommer en « ${name} »`,
+        enabled === undefined ? null : enabled ? "Activer la règle" : "Désactiver la règle",
+        exemptRoles === undefined ? null : `Rôles exemptés : ${exemptRoles.length === 0 ? "aucun" : mentionList(exemptRoles, "@&")}`,
+        exemptChannels === undefined ? null : `Salons exemptés : ${exemptChannels.length === 0 ? "aucun" : mentionList(exemptChannels, "#")}`,
+        otherChanges(otherFields),
+      ])}${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuild },
       execute: ({ guildId, ruleId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/auto-moderation/rules/${ruleId}`, { reason, body })),
     }),
@@ -1173,7 +1211,11 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
         }),
         reason: Schema.optionalKey(auditReason),
       }),
-      approval: ({ webhookId, reason, body }) => `Modifier le webhook \`${webhookId}\` : ${changedFields(body)}.${reasonLine(reason)}`,
+      approval: ({ webhookId, reason, body: { name, avatar, channel_id: channelId } }) => `Modifier le webhook \`${webhookId}\` :${changeList([
+        name === undefined ? null : `Renommer en « ${name} »`,
+        avatar === undefined ? null : avatar === null ? "Retirer l'avatar" : "Remplacer l'avatar",
+        channelId === undefined ? null : `Déplacer dans <#${channelId}>`,
+      ])}${reasonLine(reason)}`,
       permission: { channel: Flags.ManageWebhooks },
       authorize: ({ webhookId, body }, requester) => Effect.gen(function* () {
         yield* requireWebhookPermission(requester, { webhookId }, Flags.ManageWebhooks);
@@ -1269,7 +1311,10 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           roles: Schema.optionalKey(Schema.NullOr(Schema.Array(snowflake))),
         }),
       }),
-      approval: ({ emojiId, reason, body }, requester) => `Modifier l'emoji ${requester.guild.emojis.cache.get(emojiId)?.toString() ?? `\`${emojiId}\``} : ${changedFields(body)}.${reasonLine(reason)}`,
+      approval: ({ emojiId, reason, body: { name, roles } }, requester) => `Modifier l'emoji ${requester.guild.emojis.cache.get(emojiId)?.toString() ?? `\`${emojiId}\``} :${changeList([
+        name === undefined ? null : `Renommer en \`:${name}:\``,
+        roles === undefined ? null : roles === null || roles.length === 0 ? "Le rendre utilisable par tous" : `Le réserver à ${mentionList(roles, "@&")}`,
+      ])}${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuildExpressions },
       execute: ({ guildId, emojiId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/emojis/${emojiId}`, { reason, body })),
     }),
@@ -1346,7 +1391,11 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           tags: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
         }),
       }),
-      approval: ({ stickerId, reason, body }, requester) => `Modifier le sticker « ${requester.guild.stickers.cache.get(stickerId)?.name ?? stickerId} » : ${changedFields(body)}.${reasonLine(reason)}`,
+      approval: ({ stickerId, reason, body: { name, description, tags } }, requester) => `Modifier le sticker « ${requester.guild.stickers.cache.get(stickerId)?.name ?? stickerId} » :${changeList([
+        name === undefined ? null : `Renommer en « ${name} »`,
+        description === undefined ? null : description === null || description === "" ? "Retirer la description" : `Description : « ${description} »`,
+        tags === undefined ? null : `Emoji associé : ${tags}`,
+      ])}${reasonLine(reason)}`,
       permission: { guild: Flags.ManageGuildExpressions },
       execute: ({ guildId, stickerId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/stickers/${stickerId}`, { reason, body })),
     }),
@@ -1409,7 +1458,15 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
           recurrence_rule: Schema.optionalKey(Schema.NullOr(jsonObject)),
         }),
       }),
-      approval: ({ eventId, reason, body }, requester) => `Modifier l'événement « ${requester.guild.scheduledEvents.cache.get(eventId)?.name ?? eventId} » : ${changedFields(body)}.${reasonLine(reason)}`,
+      approval: ({ eventId, reason, body: { name, description, scheduled_start_time: startTime, scheduled_end_time: endTime, channel_id: channelId, status, ...otherFields } }, requester) => `Modifier l'événement « ${requester.guild.scheduledEvents.cache.get(eventId)?.name ?? eventId} » :${changeList([
+        name === undefined ? null : `Renommer en « ${name} »`,
+        description === undefined ? null : description === null || description === "" ? "Retirer la description" : `Description : « ${description.slice(0, 200)} »`,
+        startTime === undefined ? null : `Début : ${discordTime(startTime)}`,
+        endTime === undefined ? null : endTime === null ? "Retirer l'heure de fin" : `Fin : ${discordTime(endTime)}`,
+        channelId === undefined ? null : channelId === null ? "Retirer le salon" : `Salon : <#${channelId}>`,
+        status === undefined ? null : ({ 1: "Repasser l'événement en planifié", 2: "Démarrer l'événement", 3: "Terminer l'événement", 4: "Annuler l'événement" })[status] ?? `Statut : ${String(status)}`,
+        otherChanges(otherFields),
+      ])}${reasonLine(reason)}`,
       permission: { guild: Flags.ManageEvents },
       authorize: ({ eventId, body }, requester) => requireEventManager(requester, eventId, body.channel_id),
       execute: ({ guildId, eventId, reason, body }) => rest((api) => api.patch(`/guilds/${guildId}/scheduled-events/${eventId}`, { reason, body })),
