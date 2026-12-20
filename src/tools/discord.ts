@@ -712,7 +712,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* ({ conve
           mentions_role_id: Schema.optionalKey(Schema.Array(snowflake).check(Schema.isMaxLength(100))),
           mention_everyone: Schema.optionalKey(Schema.Boolean),
           pinned: Schema.optionalKey(Schema.Boolean),
-          has: Schema.optionalKey(Schema.Array(Schema.String)),
+          has: Schema.optionalKey(Schema.Array(Schema.Literals(["image", "sound", "video", "file", "sticker", "embed", "link", "poll", "snapshot", "-image", "-sound", "-video", "-file", "-sticker", "-embed", "-link", "-poll", "-snapshot"]))),
           embed_type: Schema.optionalKey(Schema.Array(Schema.String)),
           embed_provider: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(100))),
           link_hostname: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(100))),
