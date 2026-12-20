@@ -258,6 +258,7 @@ export const scheduledTaskTrigger = Effect.all([
             },
             onStepEnd: async (step) => {
               completedSteps.push(step);
+              if (step.reasoningText !== undefined && step.reasoningText !== "") runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} reasoning: ${step.reasoningText}`));
               if (step.text) runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} text: ${step.text}`));
 
               // Save the step messages before the next step starts:
