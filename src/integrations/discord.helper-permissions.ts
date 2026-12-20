@@ -208,8 +208,9 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
 
         // Ask the requester to approve the action before the timeout:
         const expiresAtSeconds = Math.floor(((yield* Clock.currentTimeMillis) + approvalTimeoutMs) / 1000);
+        const approvalText = tool.approval(resolvedInput, requester).slice(0, 3800);
         const embed = new EmbedBuilder().setTitle("Approbation requise").setDescription(dedent`
-          ${tool.approval(resolvedInput, requester).slice(0, 3800)}
+          ${approvalText}
 
           - 👤 Demande de <@${requester.id}>
           - ⏳ Expire <t:${String(expiresAtSeconds)}:R>
@@ -219,21 +220,26 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
           new ButtonBuilder().setCustomId(approveButtonId).setLabel("Approuver").setStyle(ButtonStyle.Success),
         );
         const approvalMessage = yield* tryDiscord(() => message.channel.send({ embeds: [embed], components: [buttons], allowedMentions: { parse: [] } }));
-        const closeApproval = (outcome: string) => tryDiscord(() => approvalMessage.edit({ embeds: [embed.setFooter({ text: outcome })], components: [] })).pipe(Effect.ignore);
+
+        // Close the request by replacing the expiry countdown with its outcome:
+        const closeApproval = (outcome: string) => tryDiscord(() => approvalMessage.edit({
+          embeds: [embed.setDescription(`${approvalText}\n\n- 👤 Demande de <@${requester.id}>\n- ${outcome}`)],
+          components: [],
+        })).pipe(Effect.ignore);
 
         // Wait for the requester's click, a timeout counting as no approval:
         const click = yield* tryDiscord(() => approvalMessage.awaitMessageComponent({
           componentType: ComponentType.Button,
           filter: (interaction) => interaction.user.id === requester.id,
           time: approvalTimeoutMs,
-        })).pipe(Effect.option, Effect.onInterrupt(() => closeApproval("Demande interrompue")));
+        })).pipe(Effect.option, Effect.onInterrupt(() => closeApproval("⏹️ Demande interrompue")));
         if (Option.isNone(click)) {
-          yield* closeApproval("Demande expirée");
+          yield* closeApproval("⌛ Demande expirée");
           return { status: "not_approved", reason: `<@${requester.id}> (the author of the target message) did not answer the approval request within ${approvalTimeoutLabel}, so the action was not executed.` };
         }
         if (click.value.customId === cancelButtonId) {
           yield* tryDiscord(() => click.value.deferUpdate()).pipe(Effect.ignore);
-          yield* closeApproval("Demande annulée");
+          yield* closeApproval("❌ Demande annulée");
           return { status: "refused", reason: `<@${requester.id}> (the author of the target message) refused this action in the approval request, so it was not executed. Do not retry it.` };
         }
 
@@ -243,8 +249,8 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
           const approver = yield* tryDiscord(() => requester.guild.members.fetch({ user: requester.id, force: true }));
           yield* authorizeDiscordTool(tool, resolvedInput, approver);
           return yield* tool.execute(resolvedInput, { ...options, requester: approver });
-        }).pipe(Effect.onError(() => closeApproval("Échec de l'action")));
-        yield* closeApproval("Action approuvée et exécutée");
+        }).pipe(Effect.onError(() => closeApproval("⚠️ Échec de l'action")));
+        yield* closeApproval("✅ Action approuvée et exécutée");
         return result;
       }),
     };
