@@ -2097,14 +2097,14 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* ({ conve
         // Resolve the requested files and split outgoing text:
         if (content === undefined && attachments.length === 0) return yield* new DiscordToolError({ message: "Reply requires text or an attachment" });
         const files = yield* readReplyFiles(attachments);
-        const chunks = content === undefined ? [undefined] : splitDiscordMessage(sanitizeDiscordMessage(content));
+        const chunks = content === undefined ? [undefined] : splitDiscordMessage(sanitizeDiscordMessage(content), { prefixContinuations: true });
 
         // Resolve a channel that can receive the reply:
         const channel = yield* tryDiscord(() => client.channels.fetch(channelId));
         if (channel === null) return yield* new DiscordToolError({ message: "Channel not found" });
         if (!channel.isSendable()) return yield* new DiscordToolError({ message: "Channel does not support sending messages" });
 
-        // Send chunks in order and attach files to the final chunk:
+        // Send chunks in order, reply only with the first one and attach files to the final chunk:
         const messageIds: string[] = [];
 
         for (const [index, chunk] of chunks.entries()) {
@@ -2113,7 +2113,7 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* ({ conve
             files: files.length > 0 && index === chunks.length - 1 ? files : undefined,
             flags: MessageFlags.SuppressEmbeds,
             allowedMentions: { ...getDiscordAllowedMentions("guild" in channel ? channel.guild : null), repliedUser: true },
-            reply: { messageReference: messageId },
+            reply: index === 0 ? { messageReference: messageId } : undefined,
           }));
           messageIds.push(message.id);
         }
