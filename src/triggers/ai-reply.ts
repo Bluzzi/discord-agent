@@ -1,3 +1,4 @@
+import type { ConversationFiles } from "#/utils/conversation-file";
 import { AiModel } from "#/integrations/ai-sdk.client";
 import { aiUsage } from "#/integrations/ai-sdk.helper-usage";
 import { tryDiscord } from "#/integrations/discord.client";
@@ -130,14 +131,15 @@ export const aiReplyTrigger = Effect.all([
       const [storedGuild] = yield* tryPostgres(() => postgres.select({ timezone: tableDiscordGuild.timezone }).from(tableDiscordGuild).where(eq(tableDiscordGuild.guildId, message.guildId)));
       const timezone = storedGuild?.timezone ?? defaultDiscordGuildTimezone;
 
-      // Select the tools available for this conversation:
+      // Select the tools available for this conversation, sharing the files they return during this reply:
       const requester = message.member;
+      const conversationFiles: ConversationFiles = new Map();
       const tools = yield* toAiTools({
-        ...toDiscordMessageTools(yield* makeDiscordTools(), { message, requester }),
+        ...toDiscordMessageTools(yield* makeDiscordTools({ conversationFiles }), { message, requester }),
         ...toDiscordMessageTools(yield* makeScheduledTaskTools(), { message, requester, approvalTimeoutMinutes: 5 }),
         ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
-        ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments) }),
-        ...((yield* Railway).isConfigured ? yield* makeSandboxTools() : {}),
+        ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments), conversationFiles }),
+        ...((yield* Railway).isConfigured ? yield* makeSandboxTools({ conversationFiles }) : {}),
         ...yield* makeGithubTools(),
         ...yield* makeWebTools(),
       });

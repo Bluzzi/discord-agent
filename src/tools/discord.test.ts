@@ -34,7 +34,7 @@ const makeMember = ({ id = "42", highestPosition = 10, permissions = PermissionF
 const testLayer = Layer.succeed(DiscordClient, new Client({ intents: [] }));
 
 const validate = (name: "discord_deleteRole" | "discord_editRole", input: Record<string, unknown>, member: GuildMember) => Effect.gen(function* () {
-  const tools = yield* makeDiscordTools();
+  const tools = yield* makeDiscordTools({ conversationFiles: new Map() });
   yield* authorizeDiscordTool(tools[name], input, member);
 });
 

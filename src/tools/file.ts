@@ -2,7 +2,7 @@ import type { ToolResultPart } from "ai";
 import { AiModel } from "#/integrations/ai-sdk.client";
 import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { effectTool } from "#/utils/ai-tool";
-import { conversationFilePart } from "#/utils/conversation-file";
+import { conversationFilePart, type ConversationFiles } from "#/utils/conversation-file";
 import { isTransientFailure, retryTransient } from "#/utils/retry";
 import { Effect, Schema, Stream } from "effect";
 
@@ -24,7 +24,7 @@ export class AttachmentError extends Schema.TaggedError<AttachmentError>()("Atta
 
 const attachmentError = (message: string, status?: number) => new AttachmentError({ cause: Object.assign(new Error(message), { status }) });
 
-export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments }: { attachments: readonly FileToolAttachment[] }) {
+export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments, conversationFiles }: { attachments: readonly FileToolAttachment[]; conversationFiles: ConversationFiles }) {
   const pricing = yield* OpenRouterPricing;
   const model = yield* AiModel;
 
@@ -32,7 +32,7 @@ export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments
     file_read: effectTool({
       description: "Download an attachment by ID from discord_getReplyContext. Returns a fileId for tools that take files, and readable content when supported. Max 10 MiB.",
       inputSchema: Schema.Struct({ attachmentId: Schema.String.check(Schema.isMinLength(1)) }),
-      execute: ({ attachmentId }) => Effect.gen(function* () {
+      execute: ({ attachmentId }, { toolCallId }) => Effect.gen(function* () {
         // Resolve the attachment ID against the conversation sent to the model:
         const attachment = attachments.find(({ id }) => id === attachmentId);
         if (attachment === undefined) return yield* attachmentError("Attachment is missing from this conversation");
@@ -68,10 +68,13 @@ export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments
         // Determine whether the model can display the downloaded file:
         const mimeType = mediaType ?? "application/octet-stream";
         const canShowFile = mimeType === "application/pdf" || (imageTypes.has(mimeType) && (yield* pricing.acceptsImages(model.modelId)));
+
+        // Keep the file for later tools of this reply under its fileId:
+        conversationFiles.set(toolCallId, { data: bytes, filename: name, mediaType: mimeType });
         return { bytes, mediaType: mimeType, filename: name, canShowFile };
       }),
       toModelOutput: ({ toolCallId, output: { bytes, mediaType, filename, canShowFile } }) => {
-        // Show the file ID and keep the original bytes with the tool result for later tools:
+        // Show the file ID to the model:
         const isText = mediaType.startsWith("text/") || mediaType === "application/json";
         const canShowText = isText && bytes.length <= maxTextBytes;
         const content: Extract<ToolResultPart["output"], { type: "content" }>["value"] = [

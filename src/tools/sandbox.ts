@@ -1,13 +1,13 @@
 import { Railway, RailwayError, tryRailway } from "#/integrations/railway.client";
 import { effectTool } from "#/utils/ai-tool";
-import { conversationFilePart, findConversationFile } from "#/utils/conversation-file";
+import { conversationFilePart, type ConversationFiles } from "#/utils/conversation-file";
 import { Effect, Schema } from "effect";
 
 const maxFileBytes = 10 * 1024 * 1024;
 const sandboxId = Schema.String.check(Schema.isMinLength(1));
 const path = Schema.String.check(Schema.isStartingWith("/"), Schema.isMaxLength(1024));
 
-export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
+export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* ({ conversationFiles }: { conversationFiles: ConversationFiles }) {
   const railway = yield* Railway;
   const createdSandboxIds = new Set<string>();
 
@@ -42,9 +42,9 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
     sandbox_uploadAttachment: effectTool({
       description: "Copy a file into the sandbox VM using a fileId returned by another tool, such as file_read.",
       inputSchema: Schema.Struct({ sandboxId, path, fileId: Schema.String.check(Schema.isMinLength(1)) }),
-      execute: ({ sandboxId, fileId, path }, { messages }) => Effect.gen(function* () {
-        // Recover the original bytes from an earlier tool result in this conversation:
-        const file = findConversationFile(messages, fileId);
+      execute: ({ sandboxId, fileId, path }) => Effect.gen(function* () {
+        // Recover a file returned by an earlier tool of this reply:
+        const file = conversationFiles.get(fileId);
         if (file === undefined) return yield* new RailwayError({ cause: new Error("File ID not returned by a tool in this conversation") });
 
         // Write the file directly to the VM:
@@ -69,12 +69,16 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* () {
         path,
         name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.makeFilter((value: string) => (/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u).test(value), { toJsonSchema: () => [{}, true] })).annotate({ description: "Attachment filename" }),
       }),
-      execute: ({ sandboxId, path, name }) => Effect.gen(function* () {
+      execute: ({ sandboxId, path, name }, { toolCallId }) => Effect.gen(function* () {
         // Read one byte past the limit to detect oversized files:
         const sandbox = yield* connect(sandboxId);
         const bytes = yield* tryRailway(() => sandbox.files.read(path, { format: "bytes", length: maxFileBytes + 1 }));
         if (bytes.length > maxFileBytes) return yield* new RailwayError({ cause: new Error("File exceeds 10 MiB") });
-        return { data: Buffer.from(bytes), filename: name, mediaType: "application/octet-stream" };
+
+        // Keep the file for later tools of this reply under its fileId:
+        const file = { data: Buffer.from(bytes), filename: name, mediaType: "application/octet-stream" };
+        conversationFiles.set(toolCallId, file);
+        return file;
       }),
       toModelOutput: ({ toolCallId, output }) => ({ type: "content", value: [conversationFilePart(toolCallId, output)] }),
     }),

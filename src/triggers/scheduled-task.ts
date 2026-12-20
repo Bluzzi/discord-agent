@@ -1,3 +1,4 @@
+import type { ConversationFiles } from "#/utils/conversation-file";
 import { AiModel } from "#/integrations/ai-sdk.client";
 import { aiUsage } from "#/integrations/ai-sdk.helper-usage";
 import { DiscordClient } from "#/integrations/discord.client";
@@ -116,11 +117,12 @@ export const scheduledTaskTrigger = Effect.all([
             },
           };
 
-          // Select the tools available with the requester's permissions:
+          // Select the tools available with the requester's permissions, sharing the files they return during this run:
+          const conversationFiles: ConversationFiles = new Map();
           const tools = yield* toAiTools({
-            ...toDiscordScheduledTaskTools(yield* makeDiscordTools(), { requester, channelId: task.channelId }),
+            ...toDiscordScheduledTaskTools(yield* makeDiscordTools({ conversationFiles }), { requester, channelId: task.channelId }),
             ...yield* makeDiscordMetricTools({ guildId: task.guildId }),
-            ...((yield* Railway).isConfigured ? yield* makeSandboxTools() : {}),
+            ...((yield* Railway).isConfigured ? yield* makeSandboxTools({ conversationFiles }) : {}),
             ...yield* makeGithubTools(),
             ...yield* makeWebTools(),
             ...yield* makeScheduledTaskNoteTools({ taskId: task.id }),

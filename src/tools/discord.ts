@@ -1,9 +1,8 @@
-import type { ModelMessage } from "ai";
+import type { ConversationFiles } from "#/utils/conversation-file";
 import type { GuildVoiceChannelResolvable, REST, RESTGetAPIGuildInvitesResult, RESTGetAPIGuildScheduledEventsResult, RESTGetAPIGuildThreadsResult } from "discord.js";
 import { DiscordClient, tryDiscord } from "#/integrations/discord.client";
 import { getDiscordAllowedMentions, requireDiscordChannelPermissions, sanitizeDiscordMessage, splitDiscordMessage, summarizeDiscordEmbeds } from "#/integrations/discord.helper";
 import { canSeeChannel, denied, discordTool, hasGuildPermission, requireChannelPermission, requireEventManager, requireEventVisible, requireHeldPermissions, requireInviteChannelPermission, requireMemberBelowRequester, requireMemberVoicePermission, requireRoleBelowRequester, requireWebhookPermission, stageModerator } from "#/integrations/discord.helper-permissions";
-import { findConversationFile } from "#/utils/conversation-file";
 import { downloadPublicFile } from "#/utils/public-web";
 import { httpUrl, isoDateTime } from "#/utils/schema";
 import dedent from "dedent";
@@ -12,7 +11,7 @@ import { DateTime, Effect, Schema } from "effect";
 
 export class DiscordToolError extends Schema.TaggedError<DiscordToolError>()("DiscordToolError", { message: Schema.String }) {}
 
-export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
+export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* ({ conversationFiles }: { conversationFiles: ConversationFiles }) {
   const snowflake = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u));
   const auditReason = Schema.String.check(Schema.isMaxLength(512));
   const imageData = Schema.String.check(Schema.isPattern(/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/u));
@@ -23,11 +22,11 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
   const replyAttachments = Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(Schema.isMaxLength(10)).annotate({ description: "fileIds returned by tools such as file_read or sandbox_readFile" });
 
   /** Resolve the files returned by earlier tool calls within the Discord attachment budget */
-  const readReplyFiles = Effect.fnUntraced(function* (messages: readonly ModelMessage[], fileIds: readonly string[]) {
+  const readReplyFiles = Effect.fnUntraced(function* (fileIds: readonly string[]) {
     const files: { attachment: Buffer; name: string }[] = [];
     let totalBytes = 0;
     for (const fileId of fileIds) {
-      const file = findConversationFile(messages, fileId);
+      const file = conversationFiles.get(fileId);
       if (file === undefined) return yield* new DiscordToolError({ message: `File ID ${fileId} not returned by a tool in this conversation` });
       totalBytes += file.data.length;
       if (totalBytes > maxDownloadBytes) return yield* new DiscordToolError({ message: "Attachments exceed 25 MiB" });
@@ -1963,10 +1962,10 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       approval: null,
       permission: { guild: 0n },
       authorize: ({ channelId }, requester) => requireChannelPermission(requester, channelId, Flags.SendMessages),
-      execute: ({ channelId, content, attachments = [] }, { messages }) => Effect.gen(function* () {
+      execute: ({ channelId, content, attachments = [] }) => Effect.gen(function* () {
         // Resolve the requested files and split outgoing text:
         if (content === undefined && attachments.length === 0) return yield* new DiscordToolError({ message: "Reply requires text or an attachment" });
-        const files = yield* readReplyFiles(messages, attachments);
+        const files = yield* readReplyFiles(attachments);
         const chunks = content === undefined ? [undefined] : splitDiscordMessage(sanitizeDiscordMessage(content), { prefixContinuations: true });
 
         // Resolve a channel that can receive the message:
@@ -2094,10 +2093,10 @@ export const makeDiscordTools = Effect.fn("makeDiscordTools")(function* () {
       }),
       approval: null,
       permission: { guild: 0n },
-      execute: ({ channelId, messageId, content, attachments = [] }, { messages }) => Effect.gen(function* () {
+      execute: ({ channelId, messageId, content, attachments = [] }) => Effect.gen(function* () {
         // Resolve the requested files and split outgoing text:
         if (content === undefined && attachments.length === 0) return yield* new DiscordToolError({ message: "Reply requires text or an attachment" });
-        const files = yield* readReplyFiles(messages, attachments);
+        const files = yield* readReplyFiles(attachments);
         const chunks = content === undefined ? [undefined] : splitDiscordMessage(sanitizeDiscordMessage(content));
 
         // Resolve a channel that can receive the reply:
