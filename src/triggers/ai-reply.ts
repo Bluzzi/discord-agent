@@ -181,9 +181,12 @@ export const aiReplyTrigger = Effect.all([
         </vm>
 
         <reponse>
-          Réponds via \`discord_sendReply\`. En cas d'échec, utilise \`discord_sendMessage\` dans le même salon. Tu peux envoyer plusieurs messages si c'est utile.
+          Tu agis dans une conversation Discord. L'utilisateur ne voit que les messages envoyés avec tes outils : tout texte écrit hors d'un outil est perdu.
 
-          Quand tu as envoyé et fait tout ce que tu voulais, appelle \`reply_end\`. Tout texte écrit hors de ces outils n'est jamais envoyé sur Discord.
+          1. Réponds avec \`discord_sendReply\`. S'il échoue, utilise \`discord_sendMessage\` dans le même salon. Tu peux envoyer plusieurs messages si c'est utile.
+          2. Quand tu as fini d'agir et de répondre, appelle obligatoirement \`reply_end\`. C'est le seul moyen de terminer ton tour.
+
+          Tu disposes d'au maximum ${String(MAX_STEP)} appels d'outils. Au dernier, tu seras obligé d'envoyer ta réponse.
         </reponse>
 
         <contexte>
