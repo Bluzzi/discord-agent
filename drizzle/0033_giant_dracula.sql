@@ -1,0 +1,1 @@
+ALTER TABLE "model_usage" ADD COLUMN "input_cache_read_token_count" integer;

@@ -240,6 +240,7 @@ export const aiReplyTrigger = Effect.all([
           conversationId: aiConversation.id,
           stepCount: completedSteps.length,
           inputTokenCount: usage.inputTokens ?? 0,
+          inputCacheReadTokenCount: usage.inputTokenDetails.cacheReadTokens ?? 0,
           outputTokenCount: usage.outputTokens ?? 0,
           inputPrice: prices.inputPrice,
           outputPrice: prices.outputPrice,
