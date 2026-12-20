@@ -11,7 +11,7 @@ Files move between tools through the model: a tool that produces a file returns 
 
 1. The reply context lists each Discord attachment's metadata (`id`, `name`, `mediaType`, `size`) without its content, in [ai-reply.ts](../../../src/triggers/ai-reply.ts).
 2. A producing tool returns the file. `file_read` in [src/tools/file.ts](../../../src/tools/file.ts) downloads a Discord attachment by its ID, and `sandbox_readFile` in [src/tools/sandbox.ts](../../../src/tools/sandbox.ts) reads a sandbox file.
-3. The producing tool's `toModelOutput` puts `conversationFilePart(toolCallId, file)` first in a `content` output. The model receives `{ fileId, filename, mediaType, size }` as text. The bytes go in the part's `providerOptions`, which the OpenRouter provider does not send to the model.
+3. The producing tool's `toModelOutput` puts `conversationFilePart(toolCallId, file)` first in a `content` output. The model receives `{ fileId, filename, mediaType, size }` as text. The bytes go in the part's `providerOptions`, which the OpenRouter provider does not send to the model. AI Gateway sends provider options with the prompt, so `ai-sdk.client.ts` removes the `conversationFile` option from its requests.
 4. A consuming tool, such as `discord_sendReply`, `discord_sendMessage` or `sandbox_uploadAttachment`, takes `fileId`s and recovers each file with `findConversationFile(options.messages, fileId)` from [src/utils/conversation-file.ts](../../../src/utils/conversation-file.ts).
 
 ```ts

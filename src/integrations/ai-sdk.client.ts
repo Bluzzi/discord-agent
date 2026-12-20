@@ -2,7 +2,7 @@ import type { LanguageModel } from "ai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { env } from "#/utils/env";
-import { createGateway } from "ai";
+import { createGateway, wrapLanguageModel } from "ai";
 import { Context, Effect, Layer, Redacted } from "effect";
 
 export class AiModel extends Context.Service<AiModel, Exclude<LanguageModel, string>>()("discord-agent/integrations/AiModel") {
@@ -11,7 +11,27 @@ export class AiModel extends Context.Service<AiModel, Exclude<LanguageModel, str
     const AI_GATEWAY_API_KEY = yield* env.AI_GATEWAY_API_KEY;
     if (AI_GATEWAY_API_KEY !== undefined) {
       const gatewayProvider = createGateway({ apiKey: Redacted.value(AI_GATEWAY_API_KEY) });
-      return gatewayProvider(yield* env.AI_GATEWAY_MODEL);
+
+      return wrapLanguageModel({
+        model: gatewayProvider(yield* env.AI_GATEWAY_MODEL),
+        middleware: {
+          specificationVersion: "v4",
+          // Remove the conversation file bytes from tool results, because AI Gateway sends provider options with the prompt:
+          transformParams: ({ params }) => Promise.resolve({
+            ...params,
+            prompt: params.prompt.map((message) => message.role !== "tool" ? message : {
+              ...message,
+              content: message.content.map((part) => part.type !== "tool-result" || part.output.type !== "content" ? part : {
+                ...part,
+                output: {
+                  ...part.output,
+                  value: part.output.value.map((outputPart) => outputPart.providerOptions?.conversationFile === undefined ? outputPart : { ...outputPart, providerOptions: undefined }),
+                },
+              }),
+            }),
+          }),
+        },
+      });
     }
 
     // Otherwise use OpenRouter:
