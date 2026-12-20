@@ -17,6 +17,7 @@ import { makeDiscordTools } from "#/tools/discord";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
 import { makeFileTools } from "#/tools/file";
 import { makeGithubTools } from "#/tools/github";
+import { makeReplyTools } from "#/tools/reply";
 import { makeSandboxTools } from "#/tools/sandbox";
 import { makeScheduledTaskTools } from "#/tools/scheduled-task";
 import { makeWebTools } from "#/tools/web";
@@ -24,7 +25,7 @@ import { toAiTools } from "#/utils/ai-tool";
 import { formatFrenchDateTime } from "#/utils/day";
 import { env } from "#/utils/env";
 import { trigger } from "#/utils/trigger";
-import { type ModelMessage, stepCountIs, type StepResult, streamText, type ToolResultPart, type ToolSet } from "ai";
+import { hasToolCall, type ModelMessage, stepCountIs, type StepResult, streamText, type ToolResultPart, type ToolSet } from "ai";
 import dedent from "dedent";
 import { MessageType, PermissionFlagsBits } from "discord.js";
 import { eq } from "drizzle-orm";
@@ -142,6 +143,7 @@ export const aiReplyTrigger = Effect.all([
         ...((yield* Railway).isConfigured ? yield* makeSandboxTools({ conversationFiles }) : {}),
         ...yield* makeGithubTools(),
         ...yield* makeWebTools(),
+        ...makeReplyTools(),
       });
 
       // Write the instructions sent to the model:
@@ -179,7 +181,12 @@ export const aiReplyTrigger = Effect.all([
         </vm>
 
         <reponse>
-          Réponds via \`discord_sendReply\`. En cas d'échec, utilise \`discord_sendMessage\` dans le même salon.
+          Tu agis dans une conversation Discord. L'utilisateur ne voit que les messages envoyés avec tes outils : tout texte écrit hors d'un outil est perdu.
+
+          1. Réponds avec \`discord_sendReply\`. S'il échoue, utilise \`discord_sendMessage\` dans le même salon. Tu peux envoyer plusieurs messages si c'est utile.
+          2. Quand tu as fini d'agir et de répondre, appelle obligatoirement \`reply_end\`. C'est le seul moyen de terminer ton tour.
+
+          Tu disposes d'au maximum ${String(MAX_STEP)} appels d'outils. Au dernier, tu seras obligé d'envoyer ta réponse.
         </reponse>
 
         <contexte>
@@ -256,12 +263,12 @@ export const aiReplyTrigger = Effect.all([
       const result = streamText({
         model: yield* AiModel,
         abortSignal: abortController.signal,
-        stopWhen: stepCountIs(MAX_STEP),
+        stopWhen: [stepCountIs(MAX_STEP), hasToolCall("reply_end")],
         instructions,
         messages: initialMessages,
         prepareStep: ({ stepNumber, steps }) => {
           // Reserve the final step for sending a reply or its fallback:
-          if (stepNumber !== MAX_STEP - 1) return {};
+          if (stepNumber !== MAX_STEP - 1) return { toolChoice: "required" };
           const triedReply = steps.some((step) => step.toolCalls.some(({ toolName }) => toolName === "discord_sendReply"));
           return { toolChoice: { type: "tool", toolName: triedReply ? "discord_sendMessage" : "discord_sendReply" } };
         },
