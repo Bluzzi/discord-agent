@@ -255,12 +255,12 @@ export const aiReplyTrigger = Effect.all([
       const result = streamText({
         model: yield* AiModel,
         abortSignal: abortController.signal,
-        stopWhen: [stepCountIs(MAX_STEP), ({ steps }) => steps.at(-1)?.toolResults.some(({ toolName }) => isReplyTool(toolName)) ?? false],
+        stopWhen: stepCountIs(MAX_STEP),
         instructions,
         messages: initialMessages,
         prepareStep: ({ stepNumber, steps }) => {
           // Reserve the final step for sending a reply or its fallback:
-          if (stepNumber !== MAX_STEP - 1) return { toolChoice: "required" };
+          if (stepNumber !== MAX_STEP - 1) return {};
           const triedReply = steps.some((step) => step.toolCalls.some(({ toolName }) => toolName === "discord_sendReply"));
           return { toolChoice: { type: "tool", toolName: triedReply ? "discord_sendMessage" : "discord_sendReply" } };
         },
