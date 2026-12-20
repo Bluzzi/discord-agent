@@ -7,7 +7,7 @@ Discord Agent is a conversational bot. Mention it or reply to it to get a concis
 - 🛠️ Manage channels, threads, roles, events, and more, with permission checks and approval for server changes.
 - ⏰ Schedule tasks that the bot runs on its own, once or on a recurring basis.
 - 🔎 Search the web, read source pages, and get answers with citations.
-- 🐙 Explore GitHub repositories, code, issues, and pull requests. 
+- 🐙 Read any public GitHub repository, and work on the repositories where [its GitHub App](https://github.com/apps/bloop-agent) is installed: commits, pull requests, issues, and reviews.
 - 🔍 Get code reviews with concrete findings and suggested fixes.
 - 💻 Run code in a virtual machine.
 - 🖼️ Read and analyze images shared in Discord.
@@ -19,7 +19,7 @@ Discord events trigger replies and handle approval buttons. The OpenRouter model
 
 Other Discord events keep a copy of the servers in PostgreSQL: guilds, categories, channels, threads, members, and messages with their edits. A scheduled job records each minute members spend in voice channels, and another refreshes the OpenRouter quota. PostgreSQL also stores pending approvals, model usage, and reported errors.
 
-The tool loop can read conversation context, perform Discord actions, propose Discord changes for approval, read voice metrics, read attachments, run commands in a sandbox, search the web and read pages, and search GitHub and read repositories. The model uses each result to decide what to do next. It replies when the request is handled or the step limit is reached, then the bot records usage, including when the reply fails.
+The tool loop can read conversation context, perform Discord actions, propose Discord changes for approval, read voice metrics, read attachments, run commands in a sandbox, search the web and read pages, read public GitHub repositories, and clone the repositories where its GitHub App is installed into a sandbox to commit, open pull requests and issues, and review code. The model uses each result to decide what to do next. It replies when the request is handled or the step limit is reached, then the bot records usage, including when the reply fails.
 
 ### Message flow
 
@@ -39,7 +39,7 @@ sequenceDiagram
     User->>Bot: Mention or reply to the bot
     Bot->>Tools: Read recent conversation
     Tools-->>Bot: Conversation context
-    Note over Tools: - Conversation context<br/>- Discord actions and approval plans<br/>- Web search and pages<br/>- GitHub search and repositories
+    Note over Tools: - Conversation context<br/>- Discord actions and approval plans<br/>- Web search and pages<br/>- GitHub repositories and sandbox work
     loop While more tools are needed
         Bot->>Tools: Run the next tool
         Tools-->>Bot: Return the result
@@ -52,7 +52,7 @@ sequenceDiagram
 
 Railway hosts the Discord Agent application and its PostgreSQL database. The application connects to the Discord and GitHub APIs, Exa for web search, and OpenRouter for LLM inference.
 
-The bot creates [Railway Sandboxes](https://railway.com/sandboxes) on demand to run shell commands in isolated Linux VMs. It can copy Discord attachments into a sandbox, process them, and attach generated files to Discord messages. Each reply destroys the sandboxes it created when it ends, and an idle sandbox expires after five minutes. See the [Railway Sandboxes documentation](https://docs.railway.com/sandboxes) and [the bot's sandbox tools](src/tools/sandbox.ts).
+The bot creates [Railway Sandboxes](https://railway.com/sandboxes) on demand to run shell commands in isolated Linux VMs. It can copy Discord attachments into a sandbox, process them, and attach generated files to Discord messages. Each reply destroys the sandboxes it created when it ends, and an idle sandbox expires after five minutes. To work on a repository where [its GitHub App](https://github.com/apps/bloop-agent) is installed, the bot clones it into a sandbox with `git` and the `gh` CLI, authenticated by a token limited to that repository and revoked when the reply ends. See the [Railway Sandboxes documentation](https://docs.railway.com/sandboxes) and [the bot's sandbox tools](src/tools/sandbox.ts).
 
 ```mermaid
 architecture-beta

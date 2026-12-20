@@ -4,7 +4,7 @@ import { DiscordClient, tryDiscord } from "#/integrations/discord.client";
 import { DiscordTyping } from "#/integrations/discord.helper-typing";
 import { DiscordVoiceSessions } from "#/integrations/discord.helper-voice";
 import { ExaClient } from "#/integrations/exa.client";
-import { Github } from "#/integrations/github.client";
+import { Github, GithubApp } from "#/integrations/github.client";
 import { OpenRouterSdk } from "#/integrations/openrouter.client";
 import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
@@ -66,6 +66,7 @@ const clientsLayer = Layer.mergeAll(
   OpenRouterSdk.layer,
   OpenRouterQuota.layer,
   Github.layer,
+  GithubApp.layer,
   ExaClient.layer,
   Railway.layer,
 );

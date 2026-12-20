@@ -9,11 +9,11 @@ const owner = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]+$/u)).annotate
 const repo = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.-]+$/u), Schema.makeFilter((value: string) => value !== "." && value !== "..", { toJsonSchema: () => [{}, true] })).annotate({ description: "Repository name without the owner or URL" });
 const gitRef = Schema.String.check(Schema.isMinLength(1), Schema.makeFilter((value: string) => value !== "." && value !== "..", { toJsonSchema: () => [{}, true] }));
 
-export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
+export const makeGithubPublicTools = Effect.fn("makeGithubPublicTools")(function* () {
   const octokit = yield* Github;
 
   return {
-    github_getRepoInfo: effectTool({
+    githubPublic_getRepoInfo: effectTool({
       description: "Get public GitHub repository metadata, including its default branch, license and open issue count.",
       inputSchema: Schema.Struct({ owner, repo }),
       execute: ({ owner, repo }) => Effect.gen(function* () {
@@ -23,7 +23,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         return { full_name, description, default_branch, language, stargazers_count, topics, license: license?.spdx_id, pushed_at, open_issues_count };
       }),
     }),
-    github_getRepoTree: effectTool({
+    githubPublic_getRepoTree: effectTool({
       description: "List file paths and sizes from a recursive GitHub tree. Use a branch, tag or full SHA, and optionally narrow by directory or pattern. A truncated result is incomplete.",
       inputSchema: Schema.Struct({
         owner,
@@ -43,7 +43,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         return { sha: data.sha, truncated: data.truncated, files };
       }),
     }),
-    github_readFile: effectTool({
+    githubPublic_readFile: effectTool({
       description: "Read a public GitHub text file with numbered lines. Without end_line, returns up to 300 lines from start_line (default 1).",
       inputSchema: Schema.Struct({
         owner,
@@ -77,7 +77,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         };
       }),
     }),
-    github_searchCode: effectTool({
+    githubPublic_searchCode: effectTool({
       description: "Search code in a public GitHub repository's default branch and return matching excerpts. This GitHub endpoint requires authentication.",
       inputSchema: Schema.Struct({
         owner,
@@ -97,7 +97,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
           .map(({ path, html_url, text_matches }) => ({ path, html_url, text_matches }));
       }),
     }),
-    github_searchIssues: effectTool({
+    githubPublic_searchIssues: effectTool({
       description: "Find issues, pull requests or GitHub Discussions in a public repository. Use type discussion to search GitHub Discussions with authentication.",
       inputSchema: Schema.Struct({
         owner,
@@ -155,7 +155,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
           }));
       }),
     }),
-    github_getIssueOrPr: effectTool({
+    githubPublic_getIssueOrPr: effectTool({
       description: "Read a public GitHub issue or pull request with comments and optional PR file summaries. The authenticated discussion mode includes the first 50 comments and first 10 replies per comment, with pagination indicators.",
       inputSchema: Schema.Struct({
         owner,
@@ -214,7 +214,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         return { number, title, state, body, html_url, is_pr: issue.pull_request !== undefined, comments, files };
       }),
     }),
-    github_listCommits: effectTool({
+    githubPublic_listCommits: effectTool({
       description: "List the latest commits of a public GitHub repository with their titles and tags. Tags are matched from the repository's first 100 tags.",
       inputSchema: Schema.Struct({
         owner,
@@ -239,7 +239,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         }));
       }),
     }),
-    github_getCommit: effectTool({
+    githubPublic_getCommit: effectTool({
       description: "Read a public GitHub commit with its message and changed files with patch excerpts.",
       inputSchema: Schema.Struct({
         owner,
@@ -261,7 +261,7 @@ export const makeGithubTools = Effect.fn("makeGithubTools")(function* () {
         };
       }),
     }),
-    github_compareCommits: effectTool({
+    githubPublic_compareCommits: effectTool({
       description: "Compare two refs of a public GitHub repository and list the commits and changed files with patch excerpts. Returns at most 250 commits and 300 files.",
       inputSchema: Schema.Struct({
         owner,
