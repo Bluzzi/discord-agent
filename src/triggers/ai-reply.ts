@@ -22,6 +22,8 @@ import { makeGithubPublicTools } from "#/tools/github-public";
 import { makeReplyTools } from "#/tools/reply";
 import { makeSandboxTools } from "#/tools/sandbox";
 import { makeScheduledTaskTools } from "#/tools/scheduled-task";
+import { makeToolLoaderTools } from "#/tools/tool-loader";
+import { getActiveToolNames } from "#/tools/tool-loader.helper";
 import { makeWebTools } from "#/tools/web";
 import { toAiTools } from "#/utils/ai-tool";
 import { formatFrenchDateTime } from "#/utils/day";
@@ -146,6 +148,7 @@ export const aiReplyTrigger = Effect.all([
         ...yield* makeGithubPublicTools(),
         ...((yield* GithubApp) === undefined ? {} : yield* makeGithubPrivateTools()),
         ...yield* makeWebTools(),
+        ...makeToolLoaderTools(),
         ...makeReplyTools(),
       });
 
@@ -205,6 +208,8 @@ export const aiReplyTrigger = Effect.all([
 
           1. Réponds avec \`discord_sendReply\`. S'il échoue, utilise \`discord_sendMessage\` dans le même salon. Tu peux envoyer plusieurs messages si c'est utile.
           2. Quand tu as fini d'agir et de répondre, appelle obligatoirement \`reply_end\`. C'est le seul moyen de terminer ton tour.
+
+          Les autres outils Discord et les outils GitHub ne sont pas disponibles d'emblée : charge leur groupe avec \`tools_load\` avant de les utiliser.
 
           Tu disposes d'au maximum ${String(MAX_STEP)} appels d'outils. Au dernier, tu seras obligé d'envoyer ta réponse.
         </reponse>
@@ -287,10 +292,13 @@ export const aiReplyTrigger = Effect.all([
         instructions,
         messages: initialMessages,
         prepareStep: ({ stepNumber, steps }) => {
+          // Offer the tool groups only once loaded:
+          const activeTools = getActiveToolNames(tools, steps);
+
           // Reserve the final step for sending a reply or its fallback:
-          if (stepNumber !== MAX_STEP - 1) return { toolChoice: "required" };
+          if (stepNumber !== MAX_STEP - 1) return { toolChoice: "required", activeTools };
           const triedReply = steps.some((step) => step.toolCalls.some(({ toolName }) => toolName === "discord_sendReply"));
-          return { toolChoice: { type: "tool", toolName: triedReply ? "discord_sendMessage" : "discord_sendReply" } };
+          return { toolChoice: { type: "tool", toolName: triedReply ? "discord_sendMessage" : "discord_sendReply" }, activeTools };
         },
         tools,
         onToolExecutionStart: ({ toolCall }) => {
