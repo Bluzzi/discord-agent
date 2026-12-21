@@ -32,11 +32,11 @@ export const makeSandboxTools = Effect.fn("makeSandboxTools")(function* ({ conve
       }),
     }),
     sandbox_runCommand: effectTool({
-      description: "Run a shell command in the sandbox VM for up to 60 seconds.",
+      description: "Run a shell command in the sandbox VM for up to 120 seconds.",
       inputSchema: Schema.Struct({ sandboxId, command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16000)) }),
       execute: ({ sandboxId, command }) => Effect.gen(function* () {
         const sandbox = yield* connect(sandboxId);
-        return yield* tryRailway(() => sandbox.execHttp(command, { timeoutSec: 60 }), "75 seconds");
+        return yield* tryRailway(() => sandbox.execHttp(command, { timeoutSec: 120 }), "135 seconds");
       }),
     }),
     sandbox_uploadAttachment: effectTool({
