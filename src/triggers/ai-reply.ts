@@ -39,6 +39,7 @@ import { randomUUID } from "node:crypto";
 const NO_QUOTA_REPLY = "J'ai trop bossé aujourd'hui, je cherche un financement pour tourner 24/7. Réveillez-moi quand le budget passe.";
 const MAX_STEP = 55;
 const STEP_LIMIT_WARNING = 5;
+const MAX_CONSECUTIVE_BOT_MESSAGES = 6;
 
 export class ReplyStreamError extends Schema.TaggedError<ReplyStreamError>()("ReplyStreamError", { message: Schema.String, cause: Schema.Defect() }) {}
 
@@ -48,18 +49,29 @@ export const aiReplyTrigger = Effect.all([
   trigger.discordEvent({
     eventName: "messageCreate",
     handler: (message) => Effect.gen(function* () {
-      // Ignore direct messages, bot messages and channels that cannot receive replies:
+      // Ignore direct messages, own messages, webhooks and channels that cannot receive replies:
+      const DISCORD_BOT_ID = message.client.user.id;
       if (!message.inGuild()) return;
-      if (message.author.bot) return;
+      if (message.author.id === DISCORD_BOT_ID) return;
       if (!message.channel.isSendable()) return;
       if (!message.member) return;
 
       // Accept a direct reply to the bot or an explicit mention:
-      const DISCORD_BOT_ID = message.client.user.id;
       const DISCORD_BOT_NAME = yield* env.DISCORD_BOT_NAME;
       const isReplyToBot = message.type === MessageType.Reply && message.mentions.repliedUser?.id === DISCORD_BOT_ID;
       const mentionsBot = message.mentions.has(DISCORD_BOT_ID, { ignoreEveryone: true, ignoreRoles: true, ignoreRepliedUser: true });
       if (!isReplyToBot && !mentionsBot) return;
+
+      // Stop bot conversations once the channel ends with too many consecutive bot messages, until a human writes:
+      const isFromBot = message.author.bot;
+      if (isFromBot) {
+        const previousMessages = yield* tryDiscord(() => message.channel.messages.fetch({ limit: MAX_CONSECUTIVE_BOT_MESSAGES - 1, before: message.id }));
+        const botStreakReached = previousMessages.size === MAX_CONSECUTIVE_BOT_MESSAGES - 1 && previousMessages.every((previous) => previous.author.bot);
+        if (botStreakReached) {
+          yield* Effect.logInfo(`Ignored message ${message.id} from bot @${message.author.username} after ${String(MAX_CONSECUTIVE_BOT_MESSAGES)} consecutive bot messages`);
+          return;
+        }
+      }
 
       // Keep typing while handling this message:
       yield* (yield* DiscordTyping).keep(message.channelId);
@@ -220,7 +232,7 @@ export const aiReplyTrigger = Effect.all([
           1. Réponds avec \`discord_sendReply\`. S'il échoue, utilise \`discord_sendMessage\` dans le même salon. Tu peux envoyer plusieurs messages si c'est utile.
           2. Termine toujours ton tour avec \`reply_end\`, c'est le seul moyen de le terminer.
 
-          Les autres outils Discord et les outils GitHub ne sont pas disponibles d'emblée : charge leur groupe avec \`tools_load\` avant de les utiliser.
+          Les autres outils Discord et les outils GitHub ne sont pas disponibles d'emblée : charge leur groupe avec \`tools_load\` avant de les utiliser.${isFromBot ? "\n\nLe message cible vient d'un autre bot. Réponds seulement si tu apportes quelque chose d'utile, sans politesse ni remerciements. Sinon, appelle directement `reply_end` sans envoyer de message." : ""}
         </reponse>
 
         <contexte>
@@ -310,8 +322,8 @@ export const aiReplyTrigger = Effect.all([
             return { toolChoice: "required", activeTools, messages: [...messages, { role: "user", content: warning }] };
           }
 
-          // Reserve the final step for sending a reply or its fallback:
-          if (stepNumber !== MAX_STEP - 1) return { toolChoice: "required", activeTools };
+          // Reserve the final step for sending a reply or its fallback, except for a bot that may get no reply:
+          if (stepNumber !== MAX_STEP - 1 || isFromBot) return { toolChoice: "required", activeTools };
           const triedReply = steps.some((step) => step.toolCalls.some(({ toolName }) => toolName === "discord_sendReply"));
           return { toolChoice: { type: "tool", toolName: triedReply ? "discord_sendMessage" : "discord_sendReply" }, activeTools };
         },

@@ -183,6 +183,9 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
     const tool: AnyDiscordTool | undefined = tools[name];
     if (tool === undefined) continue;
 
+    // Withhold actions that need an approval from a bot, which cannot click the buttons:
+    if (requester.user.bot && tool.approval !== null) continue;
+
     messageTools[name] = {
       description: tool.approval === null ? tool.description : `${tool.description} Runs only if the author of the target message approves it.`,
       inputSchema: getDiscordReplyToolInputSchema(tool),
