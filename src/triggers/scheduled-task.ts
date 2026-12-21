@@ -20,6 +20,8 @@ import { makeGithubPrivateTools } from "#/tools/github-private";
 import { makeGithubPublicTools } from "#/tools/github-public";
 import { makeSandboxTools } from "#/tools/sandbox";
 import { makeScheduledTaskNoteTools } from "#/tools/scheduled-task-note";
+import { makeToolLoaderTools } from "#/tools/tool-loader";
+import { getActiveToolNames } from "#/tools/tool-loader.helper";
 import { makeWebTools } from "#/tools/web";
 import { toAiTools } from "#/utils/ai-tool";
 import { formatFrenchDateTime } from "#/utils/day";
@@ -129,6 +131,7 @@ export const scheduledTaskTrigger = Effect.all([
             ...((yield* GithubApp) === undefined ? {} : yield* makeGithubPrivateTools()),
             ...yield* makeWebTools(),
             ...yield* makeScheduledTaskNoteTools({ taskId: task.id }),
+            ...makeToolLoaderTools(),
           });
 
           // Write the instructions sent to the model:
@@ -143,6 +146,8 @@ export const scheduledTaskTrigger = Effect.all([
               Tu agis avec les permissions de <@${requester.id}>, la dernière personne qui a créé ou modifié la tâche.
 
               Ton texte de réponse n'est lu par personne : seuls tes outils d'envoi Discord publient un message, comme \`discord_sendMessage\` ou \`discord_sendRichMessage\` pour un embed, par défaut dans le salon de la tâche. Publie uniquement ce que le prompt demande. S'il n'y a rien à publier, n'envoie aucun message, sauf si le prompt demande explicitement de le signaler.
+
+              Les outils Discord autres que \`discord_sendMessage\` et les outils GitHub ne sont pas disponibles d'emblée : charge leur groupe avec \`tools_load\` avant de les utiliser.
             </tache>
 
             <note>
@@ -243,6 +248,8 @@ export const scheduledTaskTrigger = Effect.all([
             stopWhen: stepCountIs(MAX_STEP),
             instructions,
             messages: initialMessages,
+            // Offer the tool groups only once loaded:
+            prepareStep: ({ steps }) => ({ activeTools: getActiveToolNames(tools, steps) }),
             tools,
             onToolExecutionStart: ({ toolCall }) => {
               // Omit message and sandbox file contents from tool logs:
