@@ -33,7 +33,8 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Clock, Cron, DateTime, Effect, FiberSet, Result, Schema, Stream } from "effect";
 import { randomUUID } from "node:crypto";
 
-const MAX_STEP = 50;
+const MAX_STEP = 55;
+const STEP_LIMIT_WARNING = 5;
 
 export class ScheduledTaskStreamError extends Schema.TaggedError<ScheduledTaskStreamError>()("ScheduledTaskStreamError", { message: Schema.String, cause: Schema.Defect() }) {}
 
@@ -248,8 +249,18 @@ export const scheduledTaskTrigger = Effect.all([
             stopWhen: stepCountIs(MAX_STEP),
             instructions,
             messages: initialMessages,
-            // Offer the tool groups only once loaded:
-            prepareStep: ({ steps }) => ({ activeTools: getActiveToolNames(tools, steps) }),
+            prepareStep: ({ stepNumber, steps, messages }) => {
+              // Offer the tool groups only once loaded:
+              const activeTools = getActiveToolNames(tools, steps);
+
+              // Warn the model once that the step limit is near, the override carries forward to later steps:
+              if (stepNumber === MAX_STEP - STEP_LIMIT_WARNING) {
+                const warning = `URGENT : il ne te reste que ${String(STEP_LIMIT_WARNING)} appels d'outils avant l'arrêt forcé de la tâche. Ne commence plus rien de nouveau. Si tu travailles sur un repo, commit et pousse maintenant ce qui est fait. Ensuite, mets à jour ta note si c'est utile et publie ce que le prompt demande, seulement s'il y a quelque chose à publier.`;
+                return { activeTools, messages: [...messages, { role: "user", content: warning }] };
+              }
+
+              return { activeTools };
+            },
             tools,
             onToolExecutionStart: ({ toolCall }) => {
               // Omit message and sandbox file contents from tool logs:

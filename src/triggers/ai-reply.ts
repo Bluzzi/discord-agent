@@ -37,7 +37,8 @@ import { Clock, DateTime, Effect, Schema, Stream } from "effect";
 import { randomUUID } from "node:crypto";
 
 const NO_QUOTA_REPLY = "J'ai trop bossé aujourd'hui, je cherche un financement pour tourner 24/7. Réveillez-moi quand le budget passe.";
-const MAX_STEP = 50;
+const MAX_STEP = 55;
+const STEP_LIMIT_WARNING = 5;
 
 export class ReplyStreamError extends Schema.TaggedError<ReplyStreamError>()("ReplyStreamError", { message: Schema.String, cause: Schema.Defect() }) {}
 
@@ -222,8 +223,6 @@ export const aiReplyTrigger = Effect.all([
           2. Quand tu as fini d'agir et de répondre, appelle obligatoirement \`reply_end\`. C'est le seul moyen de terminer ton tour.
 
           Les autres outils Discord et les outils GitHub ne sont pas disponibles d'emblée : charge leur groupe avec \`tools_load\` avant de les utiliser.
-
-          Tu disposes d'au maximum ${String(MAX_STEP)} appels d'outils. Au dernier, tu seras obligé d'envoyer ta réponse.
         </reponse>
 
         <contexte>
@@ -303,9 +302,15 @@ export const aiReplyTrigger = Effect.all([
         stopWhen: [stepCountIs(MAX_STEP), hasToolCall("reply_end")],
         instructions,
         messages: initialMessages,
-        prepareStep: ({ stepNumber, steps }) => {
+        prepareStep: ({ stepNumber, steps, messages }) => {
           // Offer the tool groups only once loaded:
           const activeTools = getActiveToolNames(tools, steps);
+
+          // Warn the model once that the step limit is near, the override carries forward to later steps:
+          if (stepNumber === MAX_STEP - STEP_LIMIT_WARNING) {
+            const warning = `URGENT : il ne te reste que ${String(STEP_LIMIT_WARNING)} appels d'outils avant l'arrêt forcé de ton tour. Ne commence plus rien de nouveau. Si tu travailles sur un repo, commit et pousse maintenant ce qui est fait. Ensuite, envoie ta réponse finale avec ce qui est fait et ce qui reste à faire, puis appelle \`reply_end\`.`;
+            return { toolChoice: "required", activeTools, messages: [...messages, { role: "user", content: warning }] };
+          }
 
           // Reserve the final step for sending a reply or its fallback:
           if (stepNumber !== MAX_STEP - 1) return { toolChoice: "required", activeTools };
