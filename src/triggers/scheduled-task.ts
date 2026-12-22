@@ -13,6 +13,7 @@ import { defaultDiscordGuildTimezone, tableDiscordGuild } from "#/tables/discord
 import { reportError } from "#/tables/error-reporting.helper";
 import { tableModelUsage } from "#/tables/model-usage.table";
 import { tableScheduledTask } from "#/tables/scheduled-task.table";
+import { makeAiMetricTools } from "#/tools/ai-metric";
 import { makeDiscordTools } from "#/tools/discord";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
 import { makeGithubPrivateTools } from "#/tools/github-private";
@@ -126,6 +127,7 @@ export const scheduledTaskTrigger = Effect.all([
           const tools = yield* toAiTools({
             ...toDiscordScheduledTaskTools(yield* makeDiscordTools({ conversationFiles }), { requester, channelId: task.channelId }),
             ...yield* makeDiscordMetricTools({ guildId: task.guildId }),
+            ...yield* makeAiMetricTools({ timezone: timezone ?? defaultDiscordGuildTimezone }),
             ...((yield* Railway).isConfigured ? yield* makeSandboxTools({ conversationFiles }) : {}),
             ...yield* makeGithubPublicTools(),
             ...((yield* GithubApp) === undefined ? {} : yield* makeGithubPrivateTools()),
@@ -275,8 +277,8 @@ export const scheduledTaskTrigger = Effect.all([
             },
             onStepEnd: async (step) => {
               completedSteps.push(step);
-              if (step.reasoningText !== undefined && step.reasoningText !== "") runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} reasoning: ${step.reasoningText}`));
-              if (step.text) runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} text: ${step.text}`));
+              if (step.reasoningText !== undefined && step.reasoningText !== "") runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} reasoning: ${JSON.stringify(step.reasoningText)}`));
+              if (step.text) runSync(Effect.logInfo(`Step ${String(step.stepNumber + 1)} text: ${JSON.stringify(step.text)}`));
 
               // Save the step messages before the next step starts:
               await runPromise(aiConversation.saveStep(step).pipe(Effect.catch((error) => reportError(error, "AI conversation step not saved"))));
