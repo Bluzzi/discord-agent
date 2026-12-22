@@ -1,6 +1,6 @@
 import type { ToolResultPart } from "ai";
 import { AiModel } from "#/integrations/ai-sdk.client";
-import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
+import { OpenRouterModelInfo } from "#/integrations/openrouter.helper-model-info";
 import { effectTool } from "#/utils/ai-tool";
 import { conversationFilePart, type ConversationFiles } from "#/utils/conversation-file";
 import { isTransientFailure, retryTransient } from "#/utils/retry";
@@ -25,7 +25,7 @@ export class AttachmentError extends Schema.TaggedError<AttachmentError>()("Atta
 const attachmentError = (message: string, status?: number) => new AttachmentError({ cause: Object.assign(new Error(message), { status }) });
 
 export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments, conversationFiles }: { attachments: readonly FileToolAttachment[]; conversationFiles: ConversationFiles }) {
-  const pricing = yield* OpenRouterPricing;
+  const modelInfo = yield* OpenRouterModelInfo;
   const model = yield* AiModel;
 
   return {
@@ -67,7 +67,7 @@ export const makeFileTools = Effect.fn("makeFileTools")(function* ({ attachments
 
         // Determine whether the model can display the downloaded file:
         const mimeType = mediaType ?? "application/octet-stream";
-        const canShowFile = mimeType === "application/pdf" || (imageTypes.has(mimeType) && (yield* pricing.acceptsImages(model.modelId)));
+        const canShowFile = mimeType === "application/pdf" || (imageTypes.has(mimeType) && (yield* modelInfo.acceptsImages(model.modelId)));
 
         // Keep the file for later tools of this reply under its fileId:
         conversationFiles.set(toolCallId, { data: bytes, filename: name, mediaType: mimeType });
