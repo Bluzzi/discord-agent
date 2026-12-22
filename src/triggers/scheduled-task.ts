@@ -5,7 +5,6 @@ import { DiscordClient } from "#/integrations/discord.client";
 import { findDiscordGuildMember } from "#/integrations/discord.helper";
 import { toDiscordScheduledTaskTools } from "#/integrations/discord.helper-permissions";
 import { GithubApp } from "#/integrations/github.client";
-import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { Railway } from "#/integrations/railway.client";
@@ -221,10 +220,9 @@ export const scheduledTaskTrigger = Effect.all([
             yield* Effect.logInfo(`Messages: ${sentMessages.length ? JSON.stringify(sentMessages.join("\n")) : "(none)"}`);
             yield* Effect.logInfo(`Scheduled task finished in ${String((yield* Clock.currentTimeMillis) - startedAt)}ms`);
 
-            // Price the observed model usage and persist it:
+            // Persist the observed model usage:
             const modelUsed = completedSteps.at(-1)?.model.modelId;
             if (modelUsed === undefined) return;
-            const prices = yield* (yield* OpenRouterPricing).computeUsagePrices(modelUsed, usage);
             yield* tryPostgres(() => postgres.insert(tableModelUsage).values({
               cause: "scheduled_task",
               conversationId: aiConversation.id,
@@ -232,8 +230,6 @@ export const scheduledTaskTrigger = Effect.all([
               inputTokenCount: usage.inputTokens ?? 0,
               inputCacheReadTokenCount: usage.inputTokenDetails.cacheReadTokens ?? 0,
               outputTokenCount: usage.outputTokens ?? 0,
-              inputPrice: prices.inputPrice,
-              outputPrice: prices.outputPrice,
               modelUsed,
             }));
           }).pipe(Effect.catch((error) => reportError(error, "Model usage not saved"))));
