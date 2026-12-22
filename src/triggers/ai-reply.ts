@@ -14,6 +14,7 @@ import { startAiConversation } from "#/tables/ai-conversation.helper";
 import { defaultDiscordGuildTimezone, tableDiscordGuild } from "#/tables/discord-guild.table";
 import { reportError } from "#/tables/error-reporting.helper";
 import { tableModelUsage } from "#/tables/model-usage.table";
+import { makeAiMetricTools } from "#/tools/ai-metric";
 import { makeDiscordTools } from "#/tools/discord";
 import { makeDiscordMetricTools } from "#/tools/discord-metric";
 import { makeFileTools } from "#/tools/file";
@@ -156,6 +157,7 @@ export const aiReplyTrigger = Effect.all([
         ...toDiscordMessageTools(yield* makeDiscordTools({ conversationFiles }), { message, requester }),
         ...toDiscordMessageTools(yield* makeScheduledTaskTools(), { message, requester, approvalTimeoutMinutes: 5 }),
         ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
+        ...yield* makeAiMetricTools({ timezone }),
         ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments), conversationFiles }),
         ...((yield* Railway).isConfigured ? yield* makeSandboxTools({ conversationFiles }) : {}),
         ...yield* makeGithubPublicTools(),
