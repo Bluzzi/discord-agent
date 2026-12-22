@@ -58,7 +58,7 @@ export const makeAiMetricTools = Effect.fn("makeAiMetricTools")(function* ({ tim
     }),
 
     aiMetric_getModelUsage: effectTool({
-      description: "Sum your model usage (runs, tokens and cost in USD), split by period, model and cause.",
+      description: "Sum your model usage (runs and tokens), split by period, model and cause.",
       inputSchema: Schema.Struct({
         dateRange: metricInput.dateRange,
         period: metricInput.period,
@@ -72,7 +72,6 @@ export const makeAiMetricTools = Effect.fn("makeAiMetricTools")(function* ({ tim
         const byPeriod = input.period === undefined ? undefined : selectPeriodStart(tableModelUsage.createdAt, input.period, timezone);
         const byModel = input.groupBy?.includes("model") ?? false;
         const byCause = input.groupBy?.includes("cause") ?? false;
-        const costUsd = sql<number>`coalesce(sum(coalesce(${tableModelUsage.inputPrice}, 0) + coalesce(${tableModelUsage.outputPrice}, 0)), 0)`.mapWith(Number);
         const rows = yield* tryPostgres(() => postgres.select({
           ...(byPeriod === undefined ? {} : { periodStart: byPeriod }),
           ...(byModel ? { model: tableModelUsage.modelUsed } : {}),
@@ -81,7 +80,6 @@ export const makeAiMetricTools = Effect.fn("makeAiMetricTools")(function* ({ tim
           inputTokenCount: sql<number>`coalesce(sum(${tableModelUsage.inputTokenCount}), 0)`.mapWith(Number),
           inputCacheReadTokenCount: sql<number>`coalesce(sum(${tableModelUsage.inputCacheReadTokenCount}), 0)`.mapWith(Number),
           outputTokenCount: sql<number>`coalesce(sum(${tableModelUsage.outputTokenCount}), 0)`.mapWith(Number),
-          costUsd,
         }).from(tableModelUsage)
           .where(and(gte(tableModelUsage.createdAt, startAt), lte(tableModelUsage.createdAt, endAt)))
           .groupBy(...[
@@ -89,7 +87,7 @@ export const makeAiMetricTools = Effect.fn("makeAiMetricTools")(function* ({ tim
             ...(byModel ? [tableModelUsage.modelUsed] : []),
             ...(byCause ? [tableModelUsage.cause] : []),
           ])
-          .orderBy(...(byPeriod === undefined ? [] : [asc(byPeriod)]), desc(costUsd))
+          .orderBy(...(byPeriod === undefined ? [] : [asc(byPeriod)]), desc(count()))
           .limit(input.limit ?? 200));
 
         return { startDate, endDate, timezone, rows };

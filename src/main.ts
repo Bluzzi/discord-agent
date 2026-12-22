@@ -6,7 +6,7 @@ import { DiscordVoiceSessions } from "#/integrations/discord.helper-voice";
 import { ExaClient } from "#/integrations/exa.client";
 import { Github, GithubApp } from "#/integrations/github.client";
 import { OpenRouterSdk } from "#/integrations/openrouter.client";
-import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
+import { OpenRouterModelInfo } from "#/integrations/openrouter.helper-model-info";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { Railway } from "#/integrations/railway.client";
@@ -70,7 +70,7 @@ const clientsLayer = Layer.mergeAll(
   ExaClient.layer,
   Railway.layer,
 );
-const servicesLayer = Layer.mergeAll(DiscordTyping.layer, DiscordVoiceSessions.layer, OpenRouterPricing.layer, AiModel.layer).pipe(Layer.provideMerge(clientsLayer));
+const servicesLayer = Layer.mergeAll(DiscordTyping.layer, DiscordVoiceSessions.layer, OpenRouterModelInfo.layer, AiModel.layer).pipe(Layer.provideMerge(clientsLayer));
 const appLayer = Triggers.layer.pipe(Layer.provideMerge(servicesLayer));
 
 // Validate the whole configuration before building the services, and log fatal failures with the application logger:

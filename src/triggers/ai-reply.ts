@@ -6,7 +6,6 @@ import { getDiscordChannelPermissions, summarizeDiscordEmbeds } from "#/integrat
 import { toDiscordMessageTools } from "#/integrations/discord.helper-permissions";
 import { DiscordTyping } from "#/integrations/discord.helper-typing";
 import { GithubApp } from "#/integrations/github.client";
-import { OpenRouterPricing } from "#/integrations/openrouter.helper-pricing";
 import { OpenRouterQuota } from "#/integrations/openrouter.helper-quota";
 import { Postgres, tryPostgres } from "#/integrations/postgres.client";
 import { Railway } from "#/integrations/railway.client";
@@ -287,10 +286,9 @@ export const aiReplyTrigger = Effect.all([
         yield* Effect.logInfo(`Reply: ${sentReplies.length ? JSON.stringify(sentReplies.join("\n")) : "(none)"}`);
         yield* Effect.logInfo(`Reply finished in ${String((yield* Clock.currentTimeMillis) - startedAt)}ms`);
 
-        // Price the observed model usage and persist it:
+        // Persist the observed model usage:
         const modelUsed = completedSteps.at(-1)?.model.modelId;
         if (modelUsed === undefined) return;
-        const prices = yield* (yield* OpenRouterPricing).computeUsagePrices(modelUsed, usage);
         yield* tryPostgres(() => postgres.insert(tableModelUsage).values({
           cause: "reply_to_message",
           conversationId: aiConversation.id,
@@ -298,8 +296,6 @@ export const aiReplyTrigger = Effect.all([
           inputTokenCount: usage.inputTokens ?? 0,
           inputCacheReadTokenCount: usage.inputTokenDetails.cacheReadTokens ?? 0,
           outputTokenCount: usage.outputTokens ?? 0,
-          inputPrice: prices.inputPrice,
-          outputPrice: prices.outputPrice,
           modelUsed,
         }));
       }).pipe(Effect.catch((error) => reportError(error, "Model usage not saved"))));
