@@ -11,15 +11,15 @@ Discord Agent is a conversational bot. Mention it or reply to it to get a concis
 - 🔍 Get code reviews with concrete findings and suggested fixes.
 - 💻 Run code in a virtual machine.
 - 🖼️ Read and analyze images shared in Discord.
-- 🎙️ Get the voice time of server members per day.
+- 📊 Get server statistics: messages, voice time, AI conversations, and model usage, by period, member, or channel.
 
 ## Architecture
 
-Discord events trigger replies and handle approval buttons. The OpenRouter model reads recent conversation context and calls tools for Discord, voice metrics, files, the sandbox, web search, and GitHub. The bot checks permissions and waits for the requester’s approval before applying server changes.
+Discord events trigger replies and handle approval buttons. The OpenRouter model reads recent conversation context and calls tools for Discord, server statistics, files, the sandbox, web search, and GitHub. The bot checks permissions and waits for the requester’s approval before applying server changes.
 
 Other Discord events keep a copy of the servers in PostgreSQL: guilds, categories, channels, threads, members, and messages with their edits. A scheduled job records each minute members spend in voice channels, and another refreshes the OpenRouter quota. PostgreSQL also stores pending approvals, model usage, and reported errors.
 
-The tool loop can read conversation context, perform Discord actions, propose Discord changes for approval, read voice metrics, read attachments, run commands in a sandbox, search the web and read pages, read public GitHub repositories, and clone the repositories where its GitHub App is installed into a sandbox to commit, open pull requests and issues, and review code. The model uses each result to decide what to do next. It replies when the request is handled or the step limit is reached, then the bot records usage, including when the reply fails.
+The tool loop can read conversation context, perform Discord actions, propose Discord changes for approval, read server statistics, read attachments, run commands in a sandbox, search the web and read pages, read public GitHub repositories, and clone the repositories where its GitHub App is installed into a sandbox to commit, open pull requests and issues, and review code. The model uses each result to decide what to do next. It replies when the request is handled or the step limit is reached, then the bot records usage, including when the reply fails.
 
 ### Message flow
 

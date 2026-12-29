@@ -34,7 +34,7 @@ The `fileId` alone gives the model no content. To let the model read a file, add
 
 - Text (`text/*` or `application/json`) up to 32 KiB, as a `text` part.
 - PDFs, as a `file` part. OpenRouter parses PDFs, so `file_read` includes them for every model.
-- Images (`image/jpeg`, `image/png`, `image/gif`, `image/webp`), as a `file` part, only when `OpenRouterPricing.acceptsImages(model.modelId)` is true, because the configured model may not accept image input.
+- Images (`image/jpeg`, `image/png`, `image/gif`, `image/webp`), as a `file` part, only when `OpenRouterModelInfo.acceptsImages(model.modelId)` is true, because the configured model may not accept image input.
 
 Report whether the content was included, such as `contentIncluded` in `file_read`, so the model knows when it only has the metadata.
 

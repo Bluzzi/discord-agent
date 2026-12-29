@@ -9,6 +9,7 @@ const getToolGroup = (toolName: string) => {
   if (toolName === "discord_sendReply" || toolName === "discord_sendMessage") return null;
   if (toolName.startsWith("discord_")) return "discord";
   if (toolName.startsWith("githubPublic_") || toolName.startsWith("githubPrivate_")) return "github";
+  if (toolName.startsWith("discordMetric_") || toolName.startsWith("aiMetric_")) return "metric";
   return null;
 };
 

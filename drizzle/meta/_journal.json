@@ -239,6 +239,13 @@
       "when": 1797769082906,
       "tag": "0033_giant_dracula",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797971729724,
+      "tag": "0034_unusual_pepper_potts",
+      "breakpoints": true
     }
   ]
 }

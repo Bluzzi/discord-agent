@@ -8,6 +8,8 @@ const tools = {
   discord_banMember: {},
   githubPublic_readFile: {},
   githubPrivate_cloneRepo: {},
+  discordMetric_countMessages: {},
+  aiMetric_getModelUsage: {},
   web_fetch: {},
   tools_load: {},
 };
@@ -21,7 +23,8 @@ describe("tool loader", () => {
 
   it("offers the tools of each loaded group", () => {
     assert.deepStrictEqual(getActiveToolNames(tools, [loadStep({ loadedGroup: "github" })]), ["discord_sendReply", "discord_sendMessage", "githubPublic_readFile", "githubPrivate_cloneRepo", "web_fetch", "tools_load"]);
-    assert.deepStrictEqual(getActiveToolNames(tools, [loadStep({ loadedGroup: "github" }), loadStep({ loadedGroup: "discord" })]), Object.keys(tools));
+    assert.deepStrictEqual(getActiveToolNames(tools, [loadStep({ loadedGroup: "metric" })]), ["discord_sendReply", "discord_sendMessage", "discordMetric_countMessages", "aiMetric_getModelUsage", "web_fetch", "tools_load"]);
+    assert.deepStrictEqual(getActiveToolNames(tools, [loadStep({ loadedGroup: "github" }), loadStep({ loadedGroup: "discord" }), loadStep({ loadedGroup: "metric" })]), Object.keys(tools));
   });
 
   it("ignores an unexpected output", () => {
