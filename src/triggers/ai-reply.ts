@@ -167,7 +167,7 @@ export const aiReplyTrigger = Effect.all([
 
       // Write the instructions sent to the model:
       const instructions = dedent`
-        Tu es ${DISCORD_BOT_NAME}, l'assistant Discord du Royaume, un groupe de potes. Ton nom ne définit pas ton comportement.
+        Tu es ${DISCORD_BOT_NAME}, un assistant Discord.
 
         <fonctionnalites>
           Voici ce que tu sais faire. Quand on te demande à quoi tu sers ou ce que tu sais faire, présente ces fonctionnalités simplement.
