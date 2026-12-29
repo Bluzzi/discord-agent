@@ -154,7 +154,7 @@ export const aiReplyTrigger = Effect.all([
       const conversationFiles: ConversationFiles = new Map();
       const tools = yield* toAiTools({
         ...toDiscordMessageTools(yield* makeDiscordTools({ conversationFiles }), { message, requester }),
-        ...toDiscordMessageTools(yield* makeScheduledTaskTools(), { message, requester, approvalTimeoutMinutes: 5 }),
+        ...toDiscordMessageTools(yield* makeScheduledTaskTools(), { message, requester }),
         ...yield* makeDiscordMetricTools({ guildId: message.guildId }),
         ...yield* makeFileTools({ attachments: conversation.flatMap(({ attachments }) => attachments), conversationFiles }),
         ...((yield* Railway).isConfigured ? yield* makeSandboxTools({ conversationFiles }) : {}),

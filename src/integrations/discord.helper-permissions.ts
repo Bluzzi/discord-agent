@@ -172,10 +172,9 @@ export const authorizeDiscordTool = Effect.fnUntraced(function* (tool: AnyDiscor
 });
 
 /** Adapt the Discord tools offered for a message: mutations other than messages wait for the requester's approval */
-export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requester, approvalTimeoutMinutes = 1 }: { message: Message<true>; requester: GuildMember; approvalTimeoutMinutes?: number }) => {
+export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requester }: { message: Message<true>; requester: GuildMember }) => {
   const messageTools: Record<string, AnyEffectTool<DiscordClient>> = {};
-  const approvalTimeoutMs = approvalTimeoutMinutes * 60_000;
-  const approvalTimeoutLabel = approvalTimeoutMinutes === 1 ? "one minute" : `${String(approvalTimeoutMinutes)} minutes`;
+  const approvalTimeoutMs = 5 * 60_000;
   const approveButtonId = "discord-approval:approve";
   const cancelButtonId = "discord-approval:cancel";
 
@@ -238,7 +237,7 @@ export const toDiscordMessageTools = (tools: DiscordToolSet, { message, requeste
         })).pipe(Effect.option, Effect.onInterrupt(() => closeApproval("⏹️ Demande interrompue")));
         if (Option.isNone(click)) {
           yield* closeApproval("⌛ Demande expirée");
-          return { status: "not_approved", reason: `<@${requester.id}> (the author of the target message) did not answer the approval request within ${approvalTimeoutLabel}, so the action was not executed.` };
+          return { status: "not_approved", reason: `<@${requester.id}> (the author of the target message) did not answer the approval request within 5 minutes, so the action was not executed.` };
         }
         if (click.value.customId === cancelButtonId) {
           yield* tryDiscord(() => click.value.deferUpdate()).pipe(Effect.ignore);
